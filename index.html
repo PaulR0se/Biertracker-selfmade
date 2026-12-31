@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Biertracker</title>
+<meta name="description" content="Bier antippen, Strich auf dem Bierdeckel: So siehst du, wie viel du in letzter Zeit getrunken hast.">
+<meta name="theme-color" content="#f6b81c" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#7a4a08" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Biertracker">
+<meta property="og:description" content="Dein digitaler Bierdeckel: Bier antippen, Überblick behalten.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar">
+  <h1>Biertracker</h1>
+  <button type="button" class="quiet" id="open-share">Teilen</button>
+</header>
+
+<p class="notice" id="storage-notice" hidden>Dein Browser lässt hier kein Speichern zu (zum Beispiel im privaten Modus). Einträge gehen beim Schließen verloren.</p>
+
+<!-- Eigener Bierdeckel -->
+<main id="own" hidden>
+  <section class="hero" aria-label="Heute">
+    <div class="wrap hero-grid">
+      <div class="mat" id="mat"></div>
+      <div class="controls">
+        <p class="headline" id="today-line"></p>
+        <fieldset class="sizes">
+          <legend>Größe</legend>
+          <div class="chips" id="sizes">
+            <label><input type="radio" name="size" value="330"><span>0,33&nbsp;l</span></label>
+            <label><input type="radio" name="size" value="500"><span>0,5&nbsp;l</span></label>
+            <label><input type="radio" name="size" value="1000"><span>1&nbsp;l</span></label>
+            <label><input type="radio" name="size" value="other"><span>Andere</span></label>
+          </div>
+          <label class="field" id="other-size-field" hidden>Menge in Litern
+            <input id="other-size" inputmode="decimal" autocomplete="off" placeholder="z. B. 0,2">
+          </label>
+          <p class="error" id="size-error" role="alert"></p>
+        </fieldset>
+        <button type="button" class="primary big" id="add">Bier eintragen</button>
+        <button type="button" class="link" id="add-past">Früheres Bier nachtragen</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="overview-title">
+    <div class="section-head">
+      <h2 id="overview-title">In letzter Zeit</h2>
+      <div class="chips tabs" role="group" aria-label="Zeitraum" id="ranges">
+        <button type="button" data-range="7">7 Tage</button>
+        <button type="button" data-range="30">30 Tage</button>
+        <button type="button" data-range="12">12 Monate</button>
+      </div>
+    </div>
+    <dl class="figures" id="figures"></dl>
+    <p class="compare" id="compare"></p>
+    <div id="chart"></div>
+  </section>
+
+  <section class="wrap" aria-labelledby="history-title">
+    <h2 id="history-title">Verlauf</h2>
+    <div id="history"></div>
+    <button type="button" class="quiet" id="more" hidden>Ältere anzeigen</button>
+  </section>
+
+  <footer class="wrap">
+    <p>Deine Einträge liegen nur in diesem Browser auf diesem Gerät. Wenn du die Browserdaten löschst, sind sie weg. Speichere deshalb ab und zu eine Sicherung.</p>
+    <div class="row">
+      <button type="button" class="quiet" id="export">Sicherung speichern</button>
+      <button type="button" class="quiet" id="import">Sicherung laden</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+    </div>
+  </footer>
+</main>
+
+<!-- Geteilter Stand von jemand anderem -->
+<main id="shared" hidden>
+  <section class="hero" aria-label="Geteilter Stand">
+    <div class="wrap hero-grid">
+      <div class="mat" id="shared-mat"></div>
+      <div class="controls">
+        <p class="headline" id="shared-line"></p>
+        <p id="shared-date"></p>
+        <button type="button" class="primary big" id="go-own">Zu meinem Bierdeckel</button>
+        <p>Du kannst hier auch selbst mitzählen, ohne Anmeldung.</p>
+      </div>
+    </div>
+  </section>
+  <section class="wrap" aria-labelledby="shared-title">
+    <h2 id="shared-title">Letzte 30 Tage</h2>
+    <dl class="figures" id="shared-figures"></dl>
+    <div id="shared-chart"></div>
+  </section>
+</main>
+
+<!-- Eintrag nachtragen oder bearbeiten -->
+<dialog id="entry-dialog" aria-labelledby="entry-title">
+  <form id="entry-form" novalidate>
+    <h2 id="entry-title"></h2>
+    <label class="field">Wann
+      <input type="datetime-local" id="entry-time" required>
+    </label>
+    <label class="field">Menge in Litern
+      <input id="entry-size" inputmode="decimal" autocomplete="off" required>
+    </label>
+    <label class="field">Sorte (optional)
+      <input id="entry-sort" maxlength="60" autocomplete="off" list="sorts" placeholder="z. B. Helles">
+    </label>
+    <datalist id="sorts"></datalist>
+    <p class="error" id="entry-error" role="alert"></p>
+    <div class="row">
+      <button type="submit" class="primary">Speichern</button>
+      <button type="button" class="quiet" data-close>Abbrechen</button>
+      <button type="button" class="danger" id="entry-delete">Löschen</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Teilen -->
+<dialog id="share-dialog" aria-labelledby="share-title">
+  <h2 id="share-title">Teilen</h2>
+  <section>
+    <h3>Die App</h3>
+    <p>Deine Freunde bekommen einen eigenen, leeren Bierdeckel. Deine Einträge sehen sie nicht.</p>
+    <button type="button" class="primary" id="share-app">App-Link teilen</button>
+  </section>
+  <section>
+    <h3>Meinen Stand</h3>
+    <p>Der Link zeigt, wie viele Biere du in den letzten 30 Tagen an welchem Tag getrunken hast. Uhrzeiten und Sorten sind nicht dabei. Der Stand aktualisiert sich nicht von selbst.</p>
+    <label class="field">Dein Name (optional)
+      <input id="share-name" maxlength="30" autocomplete="nickname">
+    </label>
+    <button type="button" class="primary" id="share-stats">Stand teilen</button>
+  </section>
+  <p class="share-status" id="share-status" role="status"></p>
+  <input id="share-url" readonly hidden aria-label="Link zum Kopieren">
+  <button type="button" class="quiet" data-close>Schließen</button>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<noscript><p class="notice">Der Biertracker braucht JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
