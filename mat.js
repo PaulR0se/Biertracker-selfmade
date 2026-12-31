@@ -13,16 +13,38 @@ function svg(tag, attrs, parent) {
 // Kleine, aber für jeden Strich gleichbleibende Unregelmäßigkeit, damit es handgezogen wirkt.
 const wobble = (i, salt, size) => ((Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453) % 1) * size;
 
-function stroke(i, count, parent, fresh) {
-  const pos = i % 5;
-  const w = (salt, size) => wobble(i + 1, salt, size);
-  const d = pos < 4
-    ? `M${pos * 15 + w(1, 2)} ${w(2, 4)} q${1.5 + w(3, 2)} 26 ${w(4, 3)} ${56 + w(5, 4)}`
+function stroke(i, seed, attrs, parent) {
+  const w = (salt, size) => wobble(seed, salt, size);
+  const d = i < 4
+    ? `M${i * 15 + w(1, 2)} ${w(2, 4)} q${1.5 + w(3, 2)} 26 ${w(4, 3)} ${56 + w(5, 4)}`
     : `M${-9 + w(1, 2)} ${44 + w(2, 4)} Q22 ${30 + w(3, 4)} ${55 + w(4, 3)} ${9 + w(5, 4)}`;
-  svg("path", { d, pathLength: 1, ...(fresh && i === count - 1 ? { class: "fresh" } : {}) }, parent);
+  svg("path", { d, pathLength: 1, ...attrs }, parent);
 }
 
-export function drawMat(container, { count, label, fresh = false }) {
+const GAP = 33;
+const ROW = 76;
+const blockWidth = (b) => (Math.min(b.count, 4) - 1) * 15; // der Querstrich steht links und rechts gleich weit über
+
+/** Verteilt die Blöcke so auf Zeilen, dass sie möglichst groß in den Innenkreis passen. */
+function layout(blocks) {
+  let best;
+  for (let perRow = blocks.length; perRow > 0; perRow--) {
+    const rows = [];
+    for (let i = 0; i < blocks.length; i += perRow) rows.push(blocks.slice(i, i + perRow));
+    const widths = rows.map((row) => row.reduce((sum, b) => sum + blockWidth(b) + GAP, -GAP));
+    const height = rows.length * ROW - 20;
+    const scale = Math.min(1.7, 192 / Math.hypot(Math.max(...widths) + 18, height));
+    if (!best || scale > best.scale) best = { rows, widths, height, scale };
+  }
+  return best;
+}
+
+/**
+ * parts: Anzahl je Art in der Reihenfolge von `kinds`.
+ * fresh: Index der Art, deren letzter Strich gerade dazugekommen ist und gezeichnet werden soll.
+ */
+export function drawMat(container, { parts, kinds, label, fresh = -1 }) {
+  const count = parts.reduce((s, p) => s + p.count, 0);
   const root = svg("svg", { viewBox: "0 0 320 326", role: "img", "aria-label": label });
   svg("circle", { cx: 160, cy: 165, r: 156, fill: "var(--card-edge)" }, root);
   svg("circle", { cx: 160, cy: 160, r: 156, fill: "var(--card)" }, root);
@@ -42,28 +64,22 @@ export function drawMat(container, { count, label, fresh = false }) {
   if (count > MAX_STROKES) {
     svg("text", { x: 160, y: 192, "text-anchor": "middle", "font-family": "Passion One, Barlow, sans-serif", "font-size": 100, fill: "var(--pencil)" }, root).textContent = count;
   } else if (count > 0) {
-    const groups = Math.ceil(count / 5);
-    const perRow = groups <= 3 ? Math.min(groups, 2) : groups <= 6 ? 2 : groups <= 9 ? 3 : 4;
-    const rows = Math.ceil(groups / perRow);
-    const cell = { w: 78, h: 76 };
-    const widthOf = (n) => (Math.min(n, 4) - 1) * 15; // der Querstrich steht links und rechts gleich weit über
-    // In den inneren Kreis (r = 112) einpassen; einzelne Blöcke nicht übergroß zeichnen.
-    const blockW = perRow * cell.w - 8;
-    const blockH = rows * cell.h - 20;
-    const scale = Math.min(1.7, 192 / Math.hypot(blockW, blockH));
-    const g = svg("g", { fill: "none", stroke: "var(--pencil)", "stroke-width": 4.5, "stroke-linecap": "round" }, root);
-    for (let r = 0; r < rows; r++) {
-      const inRow = Math.min(count - r * perRow * 5, perRow * 5);
-      const fullCells = Math.ceil(inRow / 5) - 1;
-      const rowW = fullCells * cell.w + widthOf(inRow - fullCells * 5);
-      for (let c = 0; c <= fullCells; c++) {
-        const x = 160 + (c * cell.w - rowW / 2) * scale;
-        const y = 160 + (r * cell.h - blockH / 2) * scale;
-        const block = svg("g", { transform: `translate(${x} ${y}) scale(${scale})` }, g);
-        const from = (r * perRow + c) * 5;
-        for (let i = from; i < Math.min(from + 5, count); i++) stroke(i, count, block, fresh);
+    const blocks = parts.flatMap((p, kind) =>
+      Array.from({ length: Math.ceil(p.count / 5) }, (_, i) => ({ kind, from: i * 5, count: Math.min(5, p.count - i * 5) })));
+    const { rows, widths, height, scale } = layout(blocks);
+    const g = svg("g", { fill: "none", "stroke-width": 4.5, "stroke-linecap": "round" }, root);
+    rows.forEach((row, r) => {
+      let x = -widths[r] / 2;
+      const y = r * ROW - height / 2;
+      for (const b of row) {
+        const block = svg("g", { transform: `translate(${160 + x * scale} ${160 + y * scale}) scale(${scale})`, class: `on-mat ${kinds[b.kind].id}` }, g);
+        for (let i = 0; i < b.count; i++) {
+          const isFresh = b.kind === fresh && b.from + i === parts[b.kind].count - 1;
+          stroke(i, b.from + i + 1 + b.kind * 100, isFresh ? { class: "fresh" } : {}, block);
+        }
+        x += blockWidth(b) + GAP;
       }
-    }
+    });
   }
   container.replaceChildren(root);
 }

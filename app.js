@@ -1,8 +1,8 @@
 import {
-  addDays, axisTicks, buildOverview, dayKey, decodeSnapshot, encodeSnapshot, mergeEntries, parseEntries, parseLitres,
-  startOfDay, toInputValue,
-} from "./logic.js";
-import { drawMat } from "./mat.js";
+  addDays, axisTicks, buildOverview, dayKey, decodeSnapshot, encodeSnapshot, KINDS, mergeEntries, ML_PER, parseAmount,
+  parseEntries, startOfDay, sumEntries, toInputValue,
+} from "./logic.js?v=2";
+import { drawMat } from "./mat.js?v=2";
 
 const KEY = "biertracker.entries";
 const PREFS_KEY = "biertracker.prefs";
@@ -34,8 +34,16 @@ const fmtMonthShort = format({ month: "short" });
 
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const oneDecimal = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
-const litres = (ml) => `${number.format(ml / 1000)} l`;
-const beers = (n) => (n === 1 ? "1 Bier" : `${n} Biere`);
+const exact = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
+const amount = (ml) => (ml < 100 ? `${number.format(ml / 10)} cl` : `${(ml < 1000 ? exact : number).format(ml / 1000)} l`);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+const kindOf = (id) => KINDS.find((k) => k.id === id);
+const present = (parts) => parts.flatMap((p, i) => (p.count ? [{ kind: KINDS[i], ...p }] : []));
+const listParts = (parts) => present(parts).map((p) => plural(p.count, p.kind.one, p.kind.many)).join(", ");
+/** „3 Biere“, wenn es nur eine Art gibt, sonst „5 Getränke“. */
+const totalText = (o) => (present(o.parts).length === 1 ? listParts(o.parts) : plural(o.count, "Getränk", "Getränke"));
+const swatch = (kind) => el("span", { className: `swatch ${kind.id}` });
 
 function dayName(d, now) {
   const key = dayKey(d);
@@ -48,7 +56,7 @@ function dayName(d, now) {
 
 let storageWorks = true;
 let entries = [];
-let prefs = { ml: 500, range: "7", name: "" };
+let prefs = { kind: "bier", sizes: {}, range: "7", name: "" };
 
 function readEntries() {
   let text = null;
@@ -81,7 +89,10 @@ function change(fn) {
 function loadPrefs() {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY)) ?? {};
-    if (Number.isInteger(saved.ml) && parseLitres(saved.ml / 1000) !== null) prefs.ml = saved.ml;
+    if (kindOf(saved.kind)) prefs.kind = saved.kind;
+    // Die erste Fassung merkte sich nur eine Größe, die fürs Bier.
+    const sizes = saved.sizes ?? { bier: saved.ml };
+    for (const k of KINDS) if (parseAmount(sizes[k.id], "ml") !== null) prefs.sizes[k.id] = sizes[k.id];
     if (["7", "30", "12"].includes(saved.range)) prefs.range = saved.range;
     if (typeof saved.name === "string") prefs.name = saved.name;
   } catch { /* Standardwerte reichen */ }
@@ -97,12 +108,21 @@ const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
 // ---------- Übersicht zeichnen ----------
 
 function renderFigures(target, o) {
+  const kinds = present(o.parts);
+  const only = kinds.length === 1 ? kinds[0].kind : { one: "Getränk", many: "Getränke" };
   const items = [
-    [String(o.count), o.count === 1 ? "Bier" : "Biere"],
+    [String(o.count), o.count === 1 ? only.one : only.many],
     [oneDecimal.format(o.ml / 1000), "Liter"],
   ];
-  if (o.trackedDays > 0) items.push([String(o.freeDays), o.freeDays === 1 ? "Tag ohne Bier" : "Tage ohne Bier"]);
+  if (o.trackedDays > 0) items.push([String(o.freeDays), `${o.freeDays === 1 ? "Tag" : "Tage"} ohne Alkohol`]);
   target.replaceChildren(...items.map(([value, label]) => el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: value }))));
+}
+
+/** Aufschlüsselung nach Art, zugleich Legende des Diagramms. Bei nur einer Art unnötig. */
+function renderLegend(target, o) {
+  const kinds = present(o.parts);
+  target.replaceChildren(...(kinds.length < 2 ? [] : kinds.map((p) =>
+    el("li", {}, swatch(p.kind), el("span", { textContent: p.kind.label }), el("b", { textContent: p.count }), el("small", { textContent: amount(p.ml) })))));
 }
 
 function compareText(o, range) {
@@ -110,7 +130,7 @@ function compareText(o, range) {
   const before = range === "12" ? "im gleichen Zeitraum davor" : `in den ${range} Tagen davor`;
   const diff = o.count - o.prevCount;
   if (diff === 0) return `Genauso viele wie ${before}.`;
-  return `${beers(Math.abs(diff))} ${diff > 0 ? "mehr" : "weniger"} als ${before} (${o.prevCount}).`;
+  return `${Math.abs(diff)} ${diff > 0 ? "mehr" : "weniger"} als ${before} (${o.prevCount}).`;
 }
 
 function renderChart(target, o, range, now) {
@@ -121,7 +141,6 @@ function renderChart(target, o, range, now) {
   const top = ticks.at(-1);
   const isToday = (b) => dayKey(b.start) === dayKey(now);
   const longName = (b) => (range === "12" ? fmtMonth(b.start) : dayName(b.start, now));
-  const summary = (b) => (b.count ? `${beers(b.count)}, ${litres(b.ml)}` : "kein Bier");
 
   const plot = el("div", { className: "plot" });
   for (const v of ticks) {
@@ -136,9 +155,13 @@ function renderChart(target, o, range, now) {
   buckets.forEach((b, i) => {
     const col = el("div", { className: "col" });
     if (b.count) {
-      const bar = el("i");
-      bar.style.height = `${(b.count / top) * 100}%`;
-      col.append(bar);
+      const stack = el("div", { className: "stack" }, ...present(b.parts).map((p) => {
+        const segment = el("i", { className: p.kind.id });
+        segment.style.flexGrow = p.count;
+        return segment;
+      }));
+      stack.style.height = `${(b.count / top) * 100}%`;
+      col.append(stack);
     }
     if (i === labelled) {
       const value = el("b", { textContent: b.count });
@@ -146,7 +169,9 @@ function renderChart(target, o, range, now) {
       col.append(value);
     }
     const show = () => {
-      tip.replaceChildren(el("strong", { textContent: longName(b) }), el("br"), summary(b));
+      const lines = present(b.parts).map((p) => `${plural(p.count, p.kind.one, p.kind.many)}, ${amount(p.ml)}`);
+      tip.replaceChildren(el("strong", { textContent: longName(b) }),
+        ...(lines.length ? lines : ["nichts eingetragen"]).map((textContent) => el("p", { textContent })));
       tip.hidden = false;
       const half = tip.offsetWidth / 2;
       const center = plot.offsetLeft + col.offsetLeft + col.offsetWidth / 2;
@@ -174,12 +199,15 @@ function renderChart(target, o, range, now) {
 
   const chart = el("div", { className: "chart" }, plot, axis, tip);
   plot.setAttribute("role", "img");
-  plot.setAttribute("aria-label", `Biere pro ${range === "12" ? "Monat" : "Tag"}. Die Zahlen stehen in der Tabelle darunter.`);
+  plot.setAttribute("aria-label", `Getränke pro ${range === "12" ? "Monat" : "Tag"}, nach Art gestapelt. Die Zahlen stehen in der Tabelle darunter.`);
   axis.setAttribute("aria-hidden", "true");
 
-  const head = el("tr", {}, ...[range === "12" ? "Monat" : "Tag", "Biere", "Menge"].map((t) => el("th", { textContent: t, scope: "col" })));
+  const head = el("tr", {},
+    el("th", { textContent: range === "12" ? "Monat" : "Tag", scope: "col" }),
+    el("th", { textContent: "Getränke", scope: "col", className: "what" }),
+    el("th", { textContent: "Menge", scope: "col" }));
   const rows = buckets.toReversed().map((b) =>
-    el("tr", {}, el("th", { textContent: longName(b), scope: "row" }), el("td", { textContent: b.count }), el("td", { textContent: litres(b.ml) })));
+    el("tr", {}, el("th", { textContent: longName(b), scope: "row" }), el("td", { textContent: listParts(b.parts) || "keine", className: "what" }), el("td", { textContent: b.count ? amount(b.ml) : "" })));
   const details = el("details", { open: target.querySelector("details")?.open ?? false },
     el("summary", { textContent: "Als Tabelle anzeigen" }),
     el("table", {}, el("thead", {}, head), el("tbody", {}, ...rows)));
@@ -194,10 +222,11 @@ let renderedDay = "";
 
 function renderHistory(now) {
   const list = entries.slice(0, shownEntries);
-  const totals = new Map();
+  const byDay = new Map();
   for (const e of entries) {
     const key = dayKey(new Date(e.t));
-    totals.set(key, (totals.get(key) ?? 0) + 1);
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(e);
   }
   const nodes = [];
   let key = "";
@@ -205,15 +234,18 @@ function renderHistory(now) {
     const d = new Date(e.t);
     if (dayKey(d) !== key) {
       key = dayKey(d);
-      nodes.push(el("h3", {}, dayName(d, now), el("span", { textContent: beers(totals.get(key)) })), el("ul"));
+      nodes.push(el("h3", {}, dayName(d, now), el("span", { textContent: listParts(sumEntries(byDay.get(key)).parts) })), el("ul"));
     }
+    const kind = kindOf(e.kind);
     const edit = el("button", { type: "button", textContent: "Ändern" });
-    edit.setAttribute("aria-label", `Bier von ${fmtTime(d)} Uhr ändern`);
+    edit.setAttribute("aria-label", `${kind.label} von ${fmtTime(d)} Uhr ändern`);
     edit.addEventListener("click", () => openEntry(e));
     nodes.at(-1).append(el("li", {},
-      el("span", { textContent: fmtTime(d) }), el("span", { textContent: litres(e.ml) }), el("span", { textContent: e.sort }), edit));
+      el("span", { textContent: fmtTime(d) }), swatch(kind),
+      el("span", { className: "drink" }, kind.label, ...(e.sort ? [el("small", { textContent: e.sort })] : [])),
+      el("span", { textContent: amount(e.ml) }), edit));
   }
-  if (!nodes.length) nodes.push(el("p", { className: "empty", textContent: "Hier erscheinen deine Biere, sobald du das erste einträgst." }));
+  if (!nodes.length) nodes.push(el("p", { className: "empty", textContent: "Hier erscheinen deine Getränke, sobald du das erste einträgst." }));
   $("history").replaceChildren(...nodes);
   $("more").hidden = entries.length <= shownEntries;
 }
@@ -222,18 +254,20 @@ function renderOverview(now) {
   const o = buildOverview(entries, prefs.range, now);
   renderFigures($("figures"), o);
   $("compare").textContent = compareText(o, prefs.range);
+  renderLegend($("legend"), o);
   renderChart($("chart"), o, prefs.range, now);
   for (const b of $("ranges").children) b.setAttribute("aria-pressed", String(b.dataset.range === prefs.range));
 }
 
-function render({ fresh = false } = {}) {
+function render({ fresh } = {}) {
   const now = new Date();
   renderedDay = dayKey(now);
-  const today = entries.filter((e) => dayKey(new Date(e.t)) === renderedDay);
-  const ml = today.reduce((s, e) => s + e.ml, 0);
-  const line = today.length ? `Heute ${beers(today.length)} (${litres(ml)})` : "Heute noch kein Bier";
+  const today = sumEntries(entries.filter((e) => dayKey(new Date(e.t)) === renderedDay));
+  const mixed = present(today.parts).length > 1;
+  const line = today.count ? `Heute ${totalText(today)}` : "Heute noch nichts";
   $("today-line").textContent = line;
-  drawMat($("mat"), { count: today.length, label: `Bierdeckel: ${line}`, fresh });
+  $("today-detail").textContent = !today.count ? "Wähle dein Getränk und trag es ein." : mixed ? listParts(today.parts) : `Zusammen ${amount(today.ml)}`;
+  drawMat($("mat"), { parts: today.parts, kinds: KINDS, label: `Bierdeckel: ${line}`, fresh: KINDS.findIndex((k) => k.id === fresh) });
   renderOverview(now);
   renderHistory(now);
   $("storage-notice").hidden = storageWorks;
@@ -241,24 +275,42 @@ function render({ fresh = false } = {}) {
 
 // ---------- Eintragen ----------
 
-function selectedMl() {
-  const value = document.querySelector("input[name=size]:checked").value;
-  return value === "other" ? parseLitres($("other-size").value) : Number(value);
+const kind = () => kindOf(prefs.kind);
+const preferredMl = (k) => prefs.sizes[k.id] ?? k.usual;
+const inUnit = (ml, unit) => exact.format(ml / ML_PER[unit]);
+const unitLabel = (unit) => `Menge in ${unit === "l" ? "Litern" : unit}`;
+const sizeError = (unit) => `Bitte eine Menge zwischen ${unit === "l" ? "0,01 und 5 Litern" : "1 und 500 cl"} eingeben.`;
+
+function radio(name, value, text, checked) {
+  return el("label", {}, el("input", { type: "radio", name, value, checked }), el("span", { textContent: text }));
 }
 
+const chosenSize = () => document.querySelector("input[name=size]:checked").value;
+const selectedMl = () => (chosenSize() === "other" ? parseAmount($("other-size").value, kind().unit) : Number(chosenSize()));
+
 function syncSizeField() {
-  $("other-size-field").hidden = document.querySelector("input[name=size]:checked").value !== "other";
+  $("other-size-field").hidden = chosenSize() !== "other";
   $("size-error").textContent = "";
 }
 
-function initSizes() {
-  const preset = document.querySelector(`input[name=size][value="${prefs.ml}"]`);
-  (preset ?? document.querySelector("input[name=size][value=other]")).checked = true;
-  if (!preset) $("other-size").value = number.format(prefs.ml / 1000);
+/** Größen, Beschriftung und Knopf passend zum gewählten Getränk aufbauen. */
+function renderSizes() {
+  const k = kind();
+  const ml = preferredMl(k);
+  const preset = k.sizes.includes(ml);
+  $("sizes").replaceChildren(
+    ...k.sizes.map((size) => radio("size", size, amount(size), size === ml)), radio("size", "other", "Andere", !preset));
+  $("other-size").value = preset ? "" : inUnit(ml, k.unit);
+  $("other-size").placeholder = k.unit === "l" ? "z. B. 0,4" : "z. B. 3";
+  $("other-size-label").textContent = unitLabel(k.unit);
+  $("add").textContent = `${k.one} eintragen`;
   syncSizeField();
 }
 
-const SIZE_ERROR = "Bitte eine Menge zwischen 0,05 und 5 Litern eingeben.";
+$("kinds").addEventListener("change", (e) => {
+  savePrefs({ kind: e.target.value });
+  renderSizes();
+});
 
 $("sizes").addEventListener("change", () => {
   syncSizeField();
@@ -266,21 +318,22 @@ $("sizes").addEventListener("change", () => {
 });
 
 $("add").addEventListener("click", () => {
+  const k = kind();
   const ml = selectedMl();
   if (ml === null) {
-    $("size-error").textContent = SIZE_ERROR;
+    $("size-error").textContent = sizeError(k.unit);
     $("other-size").focus();
     return;
   }
   $("size-error").textContent = "";
-  savePrefs({ ml });
-  const entry = { id: newId(), t: Date.now(), ml, sort: "" };
+  savePrefs({ sizes: { ...prefs.sizes, [k.id]: ml } });
+  const entry = { id: newId(), t: Date.now(), kind: k.id, ml, sort: "" };
   const first = entries.length === 0;
   change((list) => [...list, entry]);
-  render({ fresh: true });
+  render({ fresh: k.id });
   // Bittet den Browser, die Daten nicht bei Speichermangel zu löschen.
   if (first) navigator.storage?.persist?.().catch(() => {});
-  toast(`${litres(ml)} eingetragen`, [
+  toast(`${amount(ml)} eingetragen`, [
     ["Rückgängig", () => { change((list) => list.filter((e) => e.id !== entry.id)); render(); }],
     ["Sorte", () => openEntry(entry, "entry-sort")],
   ]);
@@ -302,22 +355,41 @@ function toast(text, actions = []) {
 // ---------- Dialog: nachtragen und ändern ----------
 
 let editing = null;
+let entryUnit = "l";
+
+/** Beschriftung, Beispiel und Sortenvorschläge an die Art im Dialog anpassen. */
+function syncEntryKind() {
+  const k = kindOf($("entry-kind").value);
+  entryUnit = k.unit;
+  $("entry-size-label").textContent = unitLabel(k.unit);
+  $("entry-sort").placeholder = k.hint;
+  const sorts = new Set(entries.filter((e) => e.kind === k.id && e.sort).map((e) => e.sort));
+  $("sorts").replaceChildren(...[...sorts].map((value) => el("option", { value })));
+}
 
 function openEntry(entry, focusId) {
   editing = entry;
   const now = new Date();
-  $("entry-title").textContent = entry ? "Bier ändern" : "Bier nachtragen";
+  $("entry-title").textContent = entry ? "Getränk ändern" : "Getränk nachtragen";
   $("entry-time").value = toInputValue(entry ? new Date(entry.t) : now);
   $("entry-time").max = toInputValue(now);
-  $("entry-size").value = number.format((entry?.ml ?? selectedMl() ?? prefs.ml) / 1000);
+  $("entry-kind").value = entry?.kind ?? prefs.kind;
+  syncEntryKind();
+  $("entry-size").value = inUnit(entry?.ml ?? selectedMl() ?? preferredMl(kind()), entryUnit);
   $("entry-sort").value = entry?.sort ?? "";
   $("entry-error").textContent = "";
   $("entry-delete").hidden = !entry;
-  $("sorts").replaceChildren(...[...new Set(entries.map((e) => e.sort).filter(Boolean))].map((value) => el("option", { value })));
   $("toast").hidden = true;
   $("entry-dialog").showModal();
   if (focusId) $(focusId).focus();
 }
+
+$("entry-kind").addEventListener("change", () => {
+  // Beim Ändern bleibt die Menge erhalten und wird nur umgerechnet; beim Nachtragen gilt die übliche Größe der neuen Art.
+  const ml = editing ? parseAmount($("entry-size").value, entryUnit) : preferredMl(kindOf($("entry-kind").value));
+  syncEntryKind();
+  if (ml !== null) $("entry-size").value = inUnit(ml, entryUnit);
+});
 
 $("add-past").addEventListener("click", () => openEntry(null));
 
@@ -329,14 +401,14 @@ $("entry-form").addEventListener("submit", (event) => {
   const t = editing && input === toInputValue(new Date(editing.t)) ? editing.t : new Date(input).getTime();
   if (Number.isNaN(t)) return fail("Bitte Datum und Uhrzeit angeben.", "entry-time");
   if (t > Date.now()) return fail("Der Zeitpunkt liegt in der Zukunft.", "entry-time");
-  const ml = parseLitres($("entry-size").value);
-  if (ml === null) return fail(SIZE_ERROR, "entry-size");
+  const ml = parseAmount($("entry-size").value, entryUnit);
+  if (ml === null) return fail(sizeError(entryUnit), "entry-size");
 
-  const entry = { id: editing?.id ?? newId(), t, ml, sort: $("entry-sort").value.trim() };
+  const entry = { id: editing?.id ?? newId(), t, kind: $("entry-kind").value, ml, sort: $("entry-sort").value.trim() };
   change((list) => [...list.filter((e) => e.id !== entry.id), entry]);
   $("entry-dialog").close();
   render();
-  toast(editing ? "Änderung gespeichert" : `${litres(ml)} nachgetragen`);
+  toast(editing ? "Änderung gespeichert" : `${amount(ml)} nachgetragen`);
 });
 
 $("entry-delete").addEventListener("click", () => {
@@ -397,7 +469,7 @@ $("open-share").addEventListener("click", () => {
   $("share-name").value = prefs.name;
   $("share-dialog").showModal();
 });
-$("share-app").addEventListener("click", () => share(appUrl(), "Zähl deine Biere mit dem Biertracker:"));
+$("share-app").addEventListener("click", () => share(appUrl(), "Zähl deine Getränke mit dem Biertracker:"));
 $("share-stats").addEventListener("click", () => {
   const name = $("share-name").value.trim();
   savePrefs({ name });
@@ -406,10 +478,12 @@ $("share-stats").addEventListener("click", () => {
 
 function renderShared(s) {
   const today = new Date();
-  $("shared-line").textContent = `${s.name || "Jemand"}: ${beers(s.week.count)} in 7 Tagen`;
-  $("shared-date").textContent = `Stand vom ${fmtDate(s.date)}`;
-  drawMat($("shared-mat"), { count: s.week.count, label: `Bierdeckel: ${beers(s.week.count)} in 7 Tagen` });
+  $("shared-line").textContent = `${s.name || "Jemand"}: ${totalText(s.week)} in 7 Tagen`;
+  const detail = present(s.week.parts).length > 1 ? `${listParts(s.week.parts)}. ` : "";
+  $("shared-detail").textContent = `${detail}Stand vom ${fmtDate(s.date)}`;
+  drawMat($("shared-mat"), { parts: s.week.parts, kinds: KINDS, label: `Bierdeckel: ${totalText(s.week)} in 7 Tagen` });
   renderFigures($("shared-figures"), s.month);
+  renderLegend($("shared-legend"), s.month);
   renderChart($("shared-chart"), s.month, "30", today);
 }
 
@@ -422,7 +496,7 @@ $("go-own").addEventListener("click", () => {
 // ---------- Sicherung ----------
 
 $("export").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify({ app: "biertracker", version: 1, entries }, null, 1)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ app: "biertracker", version: 2, entries }, null, 1)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   el("a", { href: url, download: `biertracker-${dayKey(new Date())}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -439,7 +513,7 @@ $("import-file").addEventListener("change", async (event) => {
     change((list) => mergeEntries(list, incoming));
     render();
     const added = entries.length - before;
-    toast(added ? `${beers(added)} aus der Sicherung übernommen` : "Alles aus der Sicherung war schon da");
+    toast(added ? `${plural(added, "Eintrag", "Einträge")} aus der Sicherung übernommen` : "Alles aus der Sicherung war schon da");
   } catch {
     toast("Diese Datei ist keine Biertracker-Sicherung");
   }
@@ -463,7 +537,9 @@ function route() {
 
 loadPrefs();
 entries = readEntries().sort((a, b) => b.t - a.t);
-initSizes();
+$("kinds").replaceChildren(...KINDS.map((k) => radio("kind", k.id, k.label, k.id === prefs.kind)));
+$("entry-kind").replaceChildren(...KINDS.map((k) => el("option", { value: k.id, textContent: k.label })));
+renderSizes();
 route();
 addEventListener("hashchange", route);
 addEventListener("popstate", route);

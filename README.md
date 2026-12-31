@@ -1,11 +1,11 @@
 # Biertracker
 
-Ein digitaler Bierdeckel als Web-App: Bier antippen, Strich auf dem Deckel, und die Übersicht zeigt, wie viel du in letzter Zeit getrunken hast.
+Ein digitaler Bierdeckel als Web-App: Getränk antippen, Strich auf dem Deckel, und die Übersicht zeigt, wie viel Bier, Wein und Co. du in letzter Zeit getrunken hast.
 
 ## Was die App kann
 
-- **Eintragen** mit einem Tipp (0,33 l, 0,5 l, 1 l oder eigene Menge), mit Rückgängig. Frühere Biere lassen sich nachtragen, ändern und löschen, auf Wunsch mit Sorte.
-- **Übersicht** für 7 Tage, 30 Tage und 12 Monate: Anzahl, Liter, Tage ohne Bier, Vergleich mit dem Zeitraum davor, Diagramm und Tabelle.
+- **Eintragen** mit einem Tipp: Bier, Wein, Mischgetränk oder Schnaps, jeweils mit den üblichen Größen oder eigener Menge, mit Rückgängig. Frühere Getränke lassen sich nachtragen, ändern und löschen, auf Wunsch mit Sorte.
+- **Übersicht** für 7 Tage, 30 Tage und 12 Monate: Anzahl (gesamt und je Art), Liter, Tage ohne Alkohol, Vergleich mit dem Zeitraum davor, Diagramm und Tabelle.
 - **Teilen**: entweder die App selbst (jeder bekommt einen eigenen, leeren Bierdeckel) oder den eigenen Stand der letzten 30 Tage als Link.
 - **Sicherung** als Datei speichern und auf einem anderen Gerät wieder laden.
 - Läuft auf dem Handy wie eine App (Browsermenü, „Zum Home-Bildschirm“) und nach dem ersten Öffnen auch ohne Netz.
@@ -40,6 +40,8 @@ npm test    # Tests der Rechenlogik
 | `mat.js` | Zeichnet den Bierdeckel mit Strichliste |
 | `sw.js` | Offline-Betrieb |
 
-Neue Dateien, die offline gebraucht werden, gehören in die Liste in `sw.js`.
+**Vor jeder Veröffentlichung** die Versionsnummer hochzählen: `VERSION` in `sw.js` und alle `?v=` in `index.html` und `app.js`. Sonst kann ein Browser alte und neue Dateien mischen. `npm test` prüft, dass überall dieselbe Nummer steht. Neue Dateien, die offline gebraucht werden, gehören in die Liste in `sw.js`.
+
+**Weitere Getränkeart ergänzen:** in `logic.js` einen Eintrag ans Ende von `KINDS` anfügen (nicht umsortieren, sonst zeigen alte Teilen-Links falsche Arten) und in `style.css` eine Farbe dazu anlegen.
 
 Schriften: Passion One und Barlow, beide unter der SIL Open Font License (Lizenztexte in `fonts/`).

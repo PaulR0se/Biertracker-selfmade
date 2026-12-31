@@ -1,7 +1,7 @@
 {
   "name": "Biertracker",
   "short_name": "Biertracker",
-  "description": "Dein digitaler Bierdeckel: Bier antippen, Überblick behalten.",
+  "description": "Dein digitaler Bierdeckel für Bier, Wein, Mischgetränke und Schnaps.",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

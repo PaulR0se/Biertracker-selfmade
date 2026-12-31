@@ -1,8 +1,17 @@
 // Reine Rechenlogik ohne DOM-Zugriff, damit sie sich mit `npm test` prüfen lässt.
-// Ein Eintrag sieht so aus: { id: string, t: Zeitpunkt in ms, ml: Menge, sort: Sorte }
+// Ein Eintrag sieht so aus: { id: string, t: Zeitpunkt in ms, kind: Getränkeart, ml: Menge, sort: Sorte }
 
-export const MIN_ML = 50;
+export const MIN_ML = 10;
 export const MAX_ML = 5000;
+
+// Die Reihenfolge steckt in geteilten Links: neue Arten nur hinten anfügen, nie umsortieren.
+export const KINDS = [
+  { id: "bier", label: "Bier", one: "Bier", many: "Biere", unit: "l", sizes: [330, 500, 1000], usual: 500, hint: "z. B. Helles" },
+  { id: "wein", label: "Wein", one: "Glas Wein", many: "Gläser Wein", unit: "l", sizes: [100, 200, 250], usual: 200, hint: "z. B. Riesling oder Sekt" },
+  { id: "mix", label: "Mischgetränk", one: "Mischgetränk", many: "Mischgetränke", unit: "l", sizes: [200, 300, 400], usual: 300, hint: "z. B. Gin Tonic" },
+  { id: "schnaps", label: "Schnaps", one: "Schnaps", many: "Schnäpse", unit: "cl", sizes: [20, 40], usual: 20, hint: "z. B. Obstler" },
+];
+const kindIndex = new Map(KINDS.map((k, i) => [k.id, i]));
 const MAX_SORT = 60;
 const MAX_NAME = 30;
 const SNAPSHOT_DAYS = 30;
@@ -28,8 +37,11 @@ export function normalizeEntry(raw) {
   if (!Number.isFinite(t) || t <= 0 || Number.isNaN(new Date(t).getTime())) return null;
   if (!Number.isFinite(ml) || ml < MIN_ML || ml > MAX_ML) return null;
   if (typeof raw.id !== "string" || !raw.id) return null;
+  // Einträge aus der ersten Fassung haben keine Art; damals gab es nur Bier.
+  const kind = raw.kind ?? "bier";
+  if (!kindIndex.has(kind)) return null;
   const sort = typeof raw.sort === "string" ? raw.sort.trim().slice(0, MAX_SORT) : "";
-  return { id: raw.id, t, ml, sort };
+  return { id: raw.id, t, kind, ml, sort };
 }
 
 /** Liest eine Liste von Einträgen. Wirft, wenn der Text kein passendes JSON ist. */
@@ -47,15 +59,39 @@ export function mergeEntries(existing, incoming) {
   return [...byId.values()];
 }
 
-/** Komma oder Punkt als Dezimaltrenner; liefert ml oder null. */
-export function parseLitres(text) {
-  const s = String(text).trim().replace(/\s*l$/i, "").replace(",", ".");
-  if (!/^\d*\.?\d+$|^\d+\.$/.test(s)) return null;
-  const ml = Math.round(Number(s) * 1000);
+export const ML_PER = { l: 1000, cl: 10, ml: 1 };
+
+/** Liest z. B. "0,5", "0.5 l" oder "4 cl". Ohne Einheit gilt `unit`. Liefert ml oder null. */
+export function parseAmount(text, unit) {
+  const m = /^(\d+[.,]?\d*|[.,]\d+)\s*(l|cl|ml)?$/i.exec(String(text).trim());
+  if (!m) return null;
+  const ml = Math.round(Number(m[1].replace(",", ".")) * ML_PER[m[2]?.toLowerCase() ?? unit]);
   return ml >= MIN_ML && ml <= MAX_ML ? ml : null;
 }
 
 // ---------- Übersicht ----------
+
+const emptyBucket = (start) => ({ start, count: 0, ml: 0, parts: KINDS.map(() => ({ count: 0, ml: 0 })) });
+
+function addTo(bucket, index, count, ml) {
+  for (const target of [bucket, bucket.parts[index]]) {
+    target.count += count;
+    target.ml += ml;
+  }
+}
+
+/** Summen insgesamt und je Art (`parts`, in der Reihenfolge von KINDS). */
+export function sumEntries(entries) {
+  const total = emptyBucket(null);
+  for (const e of entries) addTo(total, kindIndex.get(e.kind), 1, e.ml);
+  return total;
+}
+
+function sumBuckets(buckets) {
+  const total = emptyBucket(buckets[0].start);
+  for (const b of buckets) b.parts.forEach((p, i) => addTo(total, i, p.count, p.ml));
+  return { count: total.count, ml: total.ml, parts: total.parts };
+}
 
 const RANGES = {
   7: { days: 7 },
@@ -74,7 +110,7 @@ export function buildOverview(entries, range, now) {
 
   const buckets = [];
   for (let i = (days ?? months) - 1; i >= 0; i--) {
-    buckets.push({ start: days ? addDays(today, -i) : addMonths(today, -i), count: 0, ml: 0 });
+    buckets.push(emptyBucket(days ? addDays(today, -i) : addMonths(today, -i)));
   }
   const start = buckets[0].start;
   const prevStart = days ? addDays(start, -days) : addMonths(start, -months);
@@ -83,28 +119,26 @@ export function buildOverview(entries, range, now) {
 
   let first = Infinity;
   let prevCount = 0;
-  const beerDays = new Set();
+  const drinkDays = new Set();
   for (const e of entries) {
     first = Math.min(first, e.t);
     if (e.t >= prevStart.getTime() && e.t < prevEnd.getTime()) prevCount++;
     if (e.t < start.getTime() || e.t >= tomorrow.getTime()) continue;
     let i = buckets.length - 1;
     while (e.t < buckets[i].start.getTime()) i--;
-    buckets[i].count++;
-    buckets[i].ml += e.ml;
-    beerDays.add(dayKey(new Date(e.t)));
+    addTo(buckets[i], kindIndex.get(e.kind), 1, e.ml);
+    drinkDays.add(dayKey(new Date(e.t)));
   }
 
-  // Tage vor dem allerersten Eintrag sind unbekannt und zählen nicht als bierfrei.
+  // Tage vor dem allerersten Eintrag sind unbekannt und zählen nicht als Tage ohne Alkohol.
   const trackedFrom = first === Infinity ? null : new Date(Math.max(start.getTime(), startOfDay(new Date(first)).getTime()));
   const trackedDays = trackedFrom && trackedFrom < tomorrow ? daysBetween(trackedFrom, tomorrow) : 0;
 
   return {
     buckets,
-    count: buckets.reduce((s, b) => s + b.count, 0),
-    ml: buckets.reduce((s, b) => s + b.ml, 0),
+    ...sumBuckets(buckets),
     trackedDays,
-    freeDays: trackedDays - beerDays.size,
+    freeDays: trackedDays - drinkDays.size,
     // Nur vergleichen, wenn der Vergleichszeitraum vollständig erfasst ist.
     prevCount: first < addDays(prevStart, 1).getTime() ? prevCount : null,
   };
@@ -136,13 +170,12 @@ const fromBase64Url = (code) => {
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 };
 
-/** Enthält nur Name, Datum und Tagessummen der letzten 30 Tage: keine Uhrzeiten, keine Sorten. */
+/** Enthält nur Name, Datum und Tagessummen je Art für die letzten 30 Tage: keine Uhrzeiten, keine Sorten. */
 export function encodeSnapshot(entries, name, now) {
   const o = buildOverview(entries, "30", now);
-  const b = o.buckets
-    .map((x, i) => [SNAPSHOT_DAYS - 1 - i, x.count, x.ml])
-    .filter(([, count]) => count > 0);
-  return toBase64Url(JSON.stringify({ v: 1, n: name.trim().slice(0, MAX_NAME), d: dayKey(now), k: o.trackedDays, b }));
+  const b = o.buckets.flatMap((x, i) =>
+    x.parts.flatMap((p, kind) => (p.count ? [[SNAPSHOT_DAYS - 1 - i, kind, p.count, p.ml]] : [])));
+  return toBase64Url(JSON.stringify({ v: 2, n: name.trim().slice(0, MAX_NAME), d: dayKey(now), k: o.trackedDays, b }));
 }
 
 /** Liefert { name, date, week, month } oder null, wenn der Link beschädigt ist. */
@@ -150,28 +183,27 @@ export function decodeSnapshot(code) {
   try {
     const raw = JSON.parse(fromBase64Url(code));
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.d);
-    if (raw.v !== 1 || !m || !Array.isArray(raw.b)) return null;
+    if (![1, 2].includes(raw.v) || !m || !Array.isArray(raw.b)) return null;
     const date = new Date(+m[1], +m[2] - 1, +m[3]);
     if (dayKey(date) !== raw.d) return null;
 
     const isCount = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
     if (!isCount(raw.k, SNAPSHOT_DAYS)) return null;
-    const buckets = Array.from({ length: SNAPSHOT_DAYS }, (_, i) => ({
-      start: addDays(date, i - SNAPSHOT_DAYS + 1),
-      count: 0,
-      ml: 0,
-    }));
-    for (const [ago, count, ml] of raw.b) {
-      if (!isCount(ago, SNAPSHOT_DAYS - 1) || !isCount(count, 999) || !isCount(ml, 999 * MAX_ML)) return null;
-      Object.assign(buckets[SNAPSHOT_DAYS - 1 - ago], { count, ml });
+    const buckets = Array.from({ length: SNAPSHOT_DAYS }, (_, i) => emptyBucket(addDays(date, i - SNAPSHOT_DAYS + 1)));
+    if (raw.b.length > SNAPSHOT_DAYS * KINDS.length) return null;
+    for (const row of raw.b) {
+      // Version 1 kannte nur Bier: [Tage zurück, Anzahl, ml]
+      const [ago, kind, count, ml] = raw.v === 1 ? [row[0], 0, row[1], row[2]] : row;
+      if (!isCount(ago, SNAPSHOT_DAYS - 1) || !isCount(kind, KINDS.length - 1)) return null;
+      if (!isCount(count, 999) || !isCount(ml, 999 * MAX_ML)) return null;
+      addTo(buckets[SNAPSHOT_DAYS - 1 - ago], kind, count, ml);
     }
 
     const sum = (list) => {
       const trackedDays = Math.min(raw.k, list.length);
       return {
         buckets: list,
-        count: list.reduce((s, b) => s + b.count, 0),
-        ml: list.reduce((s, b) => s + b.ml, 0),
+        ...sumBuckets(list),
         trackedDays,
         freeDays: Math.max(0, trackedDays - list.filter((b) => b.count > 0).length),
         prevCount: null,

@@ -1,16 +1,20 @@
 // Offline-Betrieb: immer zuerst das Netz fragen (damit Updates sofort ankommen),
 // bei fehlendem oder zu langsamem Netz die zuletzt geladene Fassung nehmen.
 
-const CACHE = "biertracker-v1";
+// Bei jeder Änderung an style.css, app.js, logic.js oder mat.js hochzählen, ebenso alle „?v=“ in
+// index.html und app.js. So mischt der Browser nie alte und neue Dateien. `npm test` prüft das.
+const VERSION = 2;
+const CACHE = `biertracker-v${VERSION}`;
+const v = (file) => `${file}?v=${VERSION}`;
 const FILES = [
-  "./", "style.css", "app.js", "logic.js", "mat.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
+  "./", v("style.css"), v("app.js"), v("logic.js"), v("mat.js"), "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "fonts/passion-one-latin-400-normal.woff2",
   "fonts/barlow-latin-400-normal.woff2", "fonts/barlow-latin-600-normal.woff2",
 ];
 const TIMEOUT = 3000;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -35,6 +39,6 @@ self.addEventListener("fetch", (event) => {
   event.respondWith((async () => {
     const slow = new Promise((resolve) => setTimeout(resolve, TIMEOUT));
     const response = await Promise.race([fromNet.catch(() => undefined), slow]);
-    return response ?? (await caches.match(request, { ignoreSearch: true })) ?? fromNet;
+    return response ?? (await caches.match(request, { ignoreSearch: request.mode === "navigate" })) ?? fromNet;
   })());
 });

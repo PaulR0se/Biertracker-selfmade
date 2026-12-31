@@ -13,7 +13,11 @@
   --blue: #12479b;          /* Aktionen */
   --on-blue: #ffffff;
   --link: #12479b;
-  --bar: #b96f00;           /* Säulen im Diagramm */
+  /* Farbe je Getränkeart, auch bei Farbfehlsichtigkeit unterscheidbar (hell und dunkel geprüft) */
+  --bier: #c47a00;
+  --wein: #9c1146;
+  --mix: #1a8fb0;
+  --schnaps: #4a3aa7;
   --danger: #b3201b;
   --card: #fffdf6;          /* Bierdeckel, in beiden Themes hell */
   --card-edge: #dccfae;
@@ -30,7 +34,10 @@
     --blue: #a9c8ff;
     --on-blue: #0c2048;
     --link: #a9c8ff;
-    --bar: #c98212;
+    --bier: #d08a1a;
+    --wein: #cf3a6c;
+    --mix: #2fb0c0;
+    --schnaps: #7560e8;
     --danger: #ff9d92;
     --card: #f3e8cf;
     --card-edge: #c5b283;
@@ -54,10 +61,10 @@ main > .wrap { padding-top: 40px; }
 .bar { background: var(--beer); color: var(--on-beer); display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: max(12px, env(safe-area-inset-top)) 12px; padding-inline: max(20px, env(safe-area-inset-left), 50vw - 500px) max(20px, env(safe-area-inset-right), 50vw - 500px); }
 .bar .quiet { color: inherit; border-color: currentColor; }
 .hero { background: var(--beer); color: var(--on-beer); padding-block: 8px 36px; }
-.hero-grid { display: grid; gap: 24px; justify-items: center; }
-.mat { width: min(78vw, 330px); }
+.hero-grid { display: grid; gap: 18px; justify-items: center; }
+.mat { width: min(62vw, 330px); }
 .mat svg { display: block; width: 100%; height: auto; }
-.controls { display: grid; gap: 16px; width: 100%; max-width: 400px; }
+.controls { display: grid; gap: 14px; width: 100%; max-width: 400px; }
 .headline { font-size: clamp(34px, 9vw, 48px); text-wrap: balance; }
 @media (min-width: 760px) {
   .hero { padding-block: 24px 56px; }
@@ -78,15 +85,15 @@ button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8p
 .danger { color: var(--danger); margin-left: auto; }
 .link { justify-self: start; padding-inline: 0; text-decoration: underline; text-underline-offset: 3px; }
 
-.sizes { border: 0; padding: 0; display: grid; gap: 12px; }
-.sizes legend { padding: 0 0 6px; font-weight: 600; }
 .chips { display: flex; border: 2px solid var(--on-beer); border-radius: 8px; overflow: clip; }
 .chips > * { flex: 1; position: relative; }
 .chips > * + * { border-left: 2px solid var(--on-beer); }
 .chips input { position: absolute; opacity: 0; pointer-events: none; }
-.chips span { display: grid; place-items: center; min-height: 48px; padding: 4px; font-weight: 600; cursor: pointer; }
+.chips span { display: grid; place-items: center; min-height: 48px; padding: 4px 6px; white-space: nowrap; font-weight: 600; cursor: pointer; }
 .chips input:checked + span { background: var(--on-beer); color: var(--beer); }
 .chips input:focus-visible + span { outline: 3px solid var(--link); outline-offset: -5px; }
+.kinds > * { flex: 1 0 auto; }
+@media (max-width: 374px) { .kinds span { font-size: 15px; padding-inline: 3px; } }
 .tabs, .tabs > * + * { border-color: var(--ink); }
 .tabs button { flex: 1 0 auto; border-radius: 0; border-block: 0; border-right: 0; padding-inline: 14px; white-space: nowrap; }
 .tabs button:first-child { border-left: 0; }
@@ -94,7 +101,7 @@ button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8p
 .tabs :focus-visible { outline-offset: -5px; }
 
 .field { display: grid; gap: 4px; font-weight: 600; }
-.field input, #share-url { width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--muted); border-radius: 8px; background: var(--page); color: var(--ink); font-weight: 400; }
+.field input, .field select, #share-url { width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--muted); border-radius: 8px; background: var(--page); color: var(--ink); font-weight: 400; }
 .error { color: var(--danger); font-weight: 600; }
 .error:empty, .share-status:empty { display: none; }
 .hero .error { color: inherit; }
@@ -107,7 +114,12 @@ button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8p
 .figures dt { color: var(--muted); line-height: 1.25; }
 .figures dd { font-size: clamp(44px, 13vw, 72px); }
 .compare { margin-top: 10px; }
-.compare:empty { display: none; }
+.compare:empty, .legend:empty { display: none; }
+.legend { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 28px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.legend b { font-weight: 600; }
+.legend small { font-size: 15px; color: var(--muted); }
+.swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--kind); }
 
 .chart { position: relative; margin-top: 40px; }
 .plot { position: relative; height: 210px; margin-left: 32px; }
@@ -116,7 +128,8 @@ button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8p
 .cols { position: absolute; inset: 0; display: flex; }
 .col { flex: 1; position: relative; }
 .col:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.col i { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: min(24px, calc(100% - 2px)); background: var(--bar); border-radius: 4px 4px 0 0; }
+.stack { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: min(24px, calc(100% - 2px)); display: flex; flex-direction: column-reverse; gap: 2px; border-radius: 4px 4px 0 0; overflow: clip; }
+.stack i { flex: 1 1 0; background: var(--kind); }
 .col b { position: absolute; left: 50%; transform: translate(-50%, -4px); font-weight: 600; line-height: 1; }
 .ticks { display: flex; margin-left: 32px; height: 28px; }
 .ticks span { flex: 1; position: relative; }
@@ -130,18 +143,21 @@ button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8p
 
 details { margin-top: 12px; }
 summary { cursor: pointer; min-height: 44px; display: list-item; align-content: center; color: var(--muted); }
-table { border-collapse: collapse; width: 100%; max-width: 480px; font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; max-width: 640px; font-variant-numeric: tabular-nums; }
 th, td { text-align: right; padding: 6px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
-th:first-child { text-align: left; }
+th:first-child, .what { text-align: left; }
+td, th { padding-right: 16px; vertical-align: top; }
+td:last-child, th:last-child { padding-right: 0; white-space: nowrap; }
 thead th { color: var(--muted); }
 
 /* Verlauf */
 #history { margin-top: 16px; }
 #history h3 { display: flex; justify-content: space-between; gap: 12px; padding: 16px 0 6px; border-bottom: 2px solid var(--ink); }
-#history h3 span { font-weight: 400; color: var(--muted); }
+#history h3 span { font-weight: 400; color: var(--muted); text-align: right; }
 #history ul { list-style: none; margin: 0; padding: 0; }
-#history li { display: grid; grid-template-columns: 56px 62px minmax(0, 1fr) auto; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); min-height: 52px; font-variant-numeric: tabular-nums; }
-#history li span:nth-child(3) { overflow-wrap: anywhere; line-height: 1.25; padding-block: 6px; }
+#history li { display: grid; grid-template-columns: 50px 12px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); min-height: 52px; font-variant-numeric: tabular-nums; }
+#history .drink { overflow-wrap: anywhere; line-height: 1.25; padding-block: 6px; }
+#history small { display: block; font-size: 15px; color: var(--muted); }
 #history li button { color: var(--link); padding-inline: 8px; margin-right: -8px; }
 #more { margin-top: 16px; }
 
@@ -169,3 +185,15 @@ dialog section .field { width: 100%; }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .fresh { stroke-dasharray: 1; animation: draw 0.35s ease-out; }
 @media (prefers-reduced-motion: reduce) { .fresh { animation: none; } }
+
+/* Farbe der Getränkeart: --kind steuert Farbfeld, Säulen und Striche */
+.bier { --kind: var(--bier); }
+.wein { --kind: var(--wein); }
+.mix { --kind: var(--mix); }
+.schnaps { --kind: var(--schnaps); }
+/* Der Bierdeckel ist in beiden Themes hell, deshalb hier immer die hellen Farbwerte. */
+.on-mat { stroke: var(--kind); }
+.on-mat.bier { --kind: #c47a00; }
+.on-mat.wein { --kind: #9c1146; }
+.on-mat.mix { --kind: #1a8fb0; }
+.on-mat.schnaps { --kind: #4a3aa7; }
