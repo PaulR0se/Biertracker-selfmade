@@ -1,0 +1,83 @@
+rules_version = '2';
+
+// Zugriffsregeln für den Biertracker.
+// Grundsatz: Einträge sieht nur, wem sie gehören. Gruppenmitglieder sehen voneinander
+// nur Name und Tagessummen (die Dokumente unter groups/…/members).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isMe(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function isText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+    function isDay(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // ---------- Privat ----------
+
+    match /users/{uid} {
+      allow read, delete: if isMe(uid);
+      allow create, update: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['name', 'groups'])
+        && request.resource.data.get('name', '') is string
+        && request.resource.data.get('name', '').size() <= 30
+        && request.resource.data.get('groups', {}) is map
+        && request.resource.data.get('groups', {}).size() <= 20;
+
+      match /months/{month} {
+        allow read, delete: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && month.matches('^[0-9]{4}-[0-9]{2}$')
+          && request.resource.data.keys().hasOnly(['entries'])
+          && request.resource.data.entries is map
+          && request.resource.data.entries.size() <= 2000;
+      }
+    }
+
+    // ---------- Gruppen ----------
+    // Die zufällige Gruppen-ID ist zugleich die Einladung: Wer sie kennt, darf den Gruppennamen
+    // sehen und beitreten, solange die Gruppe offen ist. Auflisten lassen sich Gruppen nicht.
+
+    match /groups/{gid} {
+      function group() {
+        return get(/databases/$(database)/documents/groups/$(gid)).data;
+      }
+      function isMember() {
+        return request.auth != null
+          && exists(/databases/$(database)/documents/groups/$(gid)/members/$(request.auth.uid));
+      }
+      function validGroup() {
+        return request.resource.data.keys().hasOnly(['name', 'owner', 'open'])
+          && isText(request.resource.data.name, 40)
+          && isMe(request.resource.data.owner)
+          && request.resource.data.open is bool;
+      }
+      function validMember() {
+        return request.resource.data.keys().hasOnly(['name', 'days', 'since', 'updated'])
+          && isText(request.resource.data.name, 30)
+          && request.resource.data.days is map
+          && request.resource.data.days.size() <= 31
+          && isDay(request.resource.data.since)
+          && isDay(request.resource.data.updated);
+      }
+
+      allow get: if request.auth != null;
+      allow create: if gid.matches('^[A-Za-z0-9]{20}$') && validGroup();
+      allow update: if isMe(resource.data.owner) && validGroup();
+      allow delete: if isMe(resource.data.owner);
+
+      match /members/{uid} {
+        allow get: if isMe(uid) || isMember();
+        allow list: if isMember();
+        // getAfter: Beim Gründen entstehen Gruppe und erstes Mitglied in einem Schritt.
+        allow create: if isMe(uid) && validMember()
+          && getAfter(/databases/$(database)/documents/groups/$(gid)).data.open == true;
+        allow update: if isMe(uid) && validMember();
+        allow delete: if isMe(uid) || isMe(group().owner);
+      }
+    }
+  }
+}

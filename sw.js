@@ -1,13 +1,14 @@
 // Offline-Betrieb: immer zuerst das Netz fragen (damit Updates sofort ankommen),
 // bei fehlendem oder zu langsamem Netz die zuletzt geladene Fassung nehmen.
 
-// Bei jeder Änderung an style.css, app.js, logic.js oder mat.js hochzählen, ebenso alle „?v=“ in
-// index.html und app.js. So mischt der Browser nie alte und neue Dateien. `npm test` prüft das.
-const VERSION = 2;
+// Bei jeder Änderung an style.css oder einer .js-Datei hochzählen, ebenso alle „?v=“ in index.html
+// und in den import-Zeilen. So mischt der Browser nie alte und neue Dateien. `npm test` prüft das.
+const VERSION = 3;
 const CACHE = `biertracker-v${VERSION}`;
 const v = (file) => `${file}?v=${VERSION}`;
 const FILES = [
-  "./", v("style.css"), v("app.js"), v("logic.js"), v("mat.js"), "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
+  "./", v("style.css"), v("app.js"), v("logic.js"), v("mat.js"), v("ui.js"), v("store.js"),
+  v("account.js"), v("cloud.js"), v("firebase-config.js"), "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "fonts/passion-one-latin-400-normal.woff2",
   "fonts/barlow-latin-400-normal.woff2", "fonts/barlow-latin-600-normal.woff2",
 ];

@@ -12,13 +12,16 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
 <header class="bar">
   <h1>Biertracker</h1>
-  <button type="button" class="quiet" id="open-share">Teilen</button>
+  <div class="row" id="header-buttons">
+    <button type="button" class="quiet" id="open-account" hidden>Anmelden</button>
+    <button type="button" class="quiet" id="open-share">Teilen</button>
+  </div>
 </header>
 
 <p class="notice" id="storage-notice" hidden>Dein Browser lässt hier kein Speichern zu (zum Beispiel im privaten Modus). Einträge gehen beim Schließen verloren.</p>
@@ -60,6 +63,40 @@
     <div id="chart"></div>
   </section>
 
+  <section class="wrap" id="ranking" aria-labelledby="ranking-title" hidden>
+    <div class="section-head">
+      <h2 id="ranking-title">Rangliste</h2>
+      <div class="chips tabs" role="group" aria-label="Zeitraum der Rangliste" id="rank-days" hidden>
+        <button type="button" data-days="7">7 Tage</button>
+        <button type="button" data-days="30">30 Tage</button>
+      </div>
+    </div>
+    <div class="stack-gap" id="rank-out">
+      <p>Gründe eine Gruppe und vergleiche dich mit deinen Freunden. Dafür braucht jeder ein kostenloses Konto.</p>
+      <button type="button" class="primary" id="rank-start"></button>
+    </div>
+    <div class="stack-gap" id="rank-in" hidden>
+      <div class="row">
+        <h3 id="group-name"></h3>
+        <button type="button" class="link" id="group-next">Nächste Gruppe</button>
+      </div>
+      <div class="chips tabs" role="group" aria-label="Rangliste nach" id="rank-by">
+        <button type="button" data-by="drinks">Getränke</button>
+        <button type="button" data-by="free">Tage ohne Alkohol</button>
+      </div>
+      <ul class="legend" id="rank-legend"></ul>
+      <ol class="rank" id="rank-list"></ol>
+      <p class="empty" id="rank-alone">Noch bist du allein. Schick deinen Freunden den Einladungslink.</p>
+      <div class="row">
+        <button type="button" class="primary" id="group-invite">Freunde einladen</button>
+        <button type="button" class="quiet" id="group-manage">Verwalten</button>
+        <button type="button" class="quiet" id="group-more">Weitere Gruppe</button>
+      </div>
+      <p class="share-status" id="rank-status" role="status"></p>
+      <input class="copy-url" id="rank-url" readonly hidden aria-label="Einladungslink zum Kopieren">
+    </div>
+  </section>
+
   <section class="wrap" aria-labelledby="history-title">
     <h2 id="history-title">Verlauf</h2>
     <div id="history"></div>
@@ -67,7 +104,7 @@
   </section>
 
   <footer class="wrap">
-    <p>Deine Einträge liegen nur in diesem Browser auf diesem Gerät. Wenn du die Browserdaten löschst, sind sie weg. Speichere deshalb ab und zu eine Sicherung.</p>
+    <p id="storage-text">Deine Einträge liegen nur in diesem Browser auf diesem Gerät. Wenn du die Browserdaten löschst, sind sie weg. Speichere deshalb ab und zu eine Sicherung.</p>
     <div class="row">
       <button type="button" class="quiet" id="export">Sicherung speichern</button>
       <button type="button" class="quiet" id="import">Sicherung laden</button>
@@ -140,13 +177,131 @@
     <button type="button" class="primary" id="share-stats">Stand teilen</button>
   </section>
   <p class="share-status" id="share-status" role="status"></p>
-  <input id="share-url" readonly hidden aria-label="Link zum Kopieren">
+  <input class="copy-url" id="share-url" readonly hidden aria-label="Link zum Kopieren">
   <button type="button" class="quiet" data-close>Schließen</button>
+</dialog>
+
+<!-- Konto -->
+<dialog id="account-dialog" aria-label="Konto">
+  <form id="login-form" novalidate>
+    <div class="stack-gap" id="account-out">
+      <h2 id="login-title"></h2>
+      <p class="share-status" id="login-info" role="status"></p>
+      <label class="field">E-Mail-Adresse
+        <input type="email" id="login-email" autocomplete="email">
+      </label>
+      <label class="field">Passwort
+        <input type="password" id="login-password" autocomplete="current-password">
+      </label>
+      <p id="login-privacy">Deine Einträge werden dann online in einer Datenbank von Google (Firebase) gespeichert. Andere Nutzer sehen sie nicht. Wer diese App betreibt, hat technisch Zugriff auf die Datenbank.</p>
+      <p class="error" id="login-error" role="alert"></p>
+      <button type="submit" class="primary" id="login-submit"></button>
+      <button type="button" class="link" id="login-switch"></button>
+      <button type="button" class="link" id="login-forgot">Passwort vergessen</button>
+    </div>
+  </form>
+  <div id="account-in" hidden>
+    <h2>Dein Konto</h2>
+    <p id="account-email"></p>
+    <section>
+      <form id="account-form">
+        <label class="field">Dein Name in Ranglisten
+          <input id="account-name" maxlength="30" autocomplete="nickname">
+        </label>
+        <div class="row"><button type="submit" class="primary">Name speichern</button></div>
+        <p class="share-status" id="account-info" role="status"></p>
+      </form>
+    </section>
+    <section>
+      <button type="button" class="quiet" id="sign-out">Abmelden</button>
+      <details>
+        <summary>Konto löschen</summary>
+        <form id="delete-form">
+          <p>Löscht dein Konto, alle Einträge darin und Gruppen, die du gegründet hast. Das lässt sich nicht rückgängig machen. Speichere vorher eine Sicherung, wenn du die Einträge behalten willst.</p>
+          <label class="field">Passwort zur Bestätigung
+            <input type="password" id="delete-password" autocomplete="current-password" required>
+          </label>
+          <div class="row"><button type="submit" class="quiet danger" id="delete-account">Endgültig löschen</button></div>
+        </form>
+      </details>
+      <p class="error" id="account-error" role="alert"></p>
+    </section>
+  </div>
+  <button type="button" class="quiet" data-close>Schließen</button>
+</dialog>
+
+<dialog id="migrate-dialog" aria-labelledby="migrate-title">
+  <div class="stack-gap">
+    <h2 id="migrate-title">Einträge übernehmen?</h2>
+    <p id="migrate-text"></p>
+    <div class="row">
+      <button type="button" class="primary" id="migrate-yes">Ins Konto übernehmen</button>
+      <button type="button" class="quiet" id="migrate-no">Nicht übernehmen</button>
+      <button type="button" class="link" data-close>Später entscheiden</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="group-dialog" aria-label="Gruppe gründen oder beitreten">
+  <section>
+    <form id="group-form" novalidate>
+      <h2>Gruppe gründen</h2>
+      <label class="field">Name der Gruppe
+        <input id="group-title-input" maxlength="40" autocomplete="off" placeholder="z. B. Stammtisch">
+      </label>
+      <label class="field">Dein Name in der Rangliste
+        <input id="group-your-name" maxlength="30" autocomplete="nickname">
+      </label>
+      <p>Alle in der Gruppe sehen deinen Namen und wie viele Getränke welcher Art du an welchem Tag der letzten 30 Tage hattest. Uhrzeiten, Mengen und Sorten sehen sie nicht.</p>
+      <p class="error" id="group-error" role="alert"></p>
+      <div class="row"><button type="submit" class="primary" id="group-create">Gruppe gründen</button></div>
+    </form>
+  </section>
+  <section>
+    <form id="paste-form" novalidate>
+      <h3>Du hast eine Einladung?</h3>
+      <label class="field">Einladungslink einfügen
+        <input id="paste-link" inputmode="url" autocomplete="off">
+      </label>
+      <p class="error" id="paste-error" role="alert"></p>
+      <div class="row"><button type="submit" class="quiet">Weiter</button></div>
+    </form>
+  </section>
+  <button type="button" class="quiet" data-close>Schließen</button>
+</dialog>
+
+<dialog id="join-dialog" aria-labelledby="join-title">
+  <form id="join-form" novalidate>
+    <h2 id="join-title"></h2>
+    <p>Du bist eingeladen. Alle in der Gruppe sehen dann deinen Namen und wie viele Getränke welcher Art du an welchem Tag der letzten 30 Tage hattest. Uhrzeiten, Mengen und Sorten sehen sie nicht.</p>
+    <label class="field">Dein Name in der Rangliste
+      <input id="join-name" maxlength="30" autocomplete="nickname">
+    </label>
+    <p class="error" id="join-error" role="alert"></p>
+    <div class="row">
+      <button type="submit" class="primary" id="join-submit">Beitreten</button>
+      <button type="button" class="quiet" data-close>Nicht beitreten</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="manage-dialog" aria-labelledby="manage-title">
+  <div class="stack-gap">
+    <h2 id="manage-title"></h2>
+    <label class="check" id="manage-open-row"><input type="checkbox" id="manage-open"> Neue Mitglieder dürfen über den Einladungslink beitreten</label>
+    <ul class="members" id="manage-members"></ul>
+    <p class="error" id="manage-error" role="alert"></p>
+    <p id="leave-hint"></p>
+    <div class="row">
+      <button type="button" class="quiet" data-close>Schließen</button>
+      <button type="button" class="danger" id="group-leave"></button>
+    </div>
+  </div>
 </dialog>
 
 <div class="toast" id="toast" role="status" hidden></div>
 
 <noscript><p class="notice">Der Biertracker braucht JavaScript.</p></noscript>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

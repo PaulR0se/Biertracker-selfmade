@@ -13,7 +13,8 @@ export const KINDS = [
 ];
 const kindIndex = new Map(KINDS.map((k, i) => [k.id, i]));
 const MAX_SORT = 60;
-const MAX_NAME = 30;
+export const MAX_NAME = 30;
+const MAX_TIME = Date.UTC(9999, 0);
 const SNAPSHOT_DAYS = 30;
 
 // ---------- Datum (immer lokale Zeit; über Date(y, m, d) auch bei Zeitumstellung korrekt) ----------
@@ -34,9 +35,9 @@ export function normalizeEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
   const t = Number(raw.t);
   const ml = Math.round(Number(raw.ml));
-  if (!Number.isFinite(t) || t <= 0 || Number.isNaN(new Date(t).getTime())) return null;
+  if (!Number.isFinite(t) || t <= 0 || t >= MAX_TIME) return null;
   if (!Number.isFinite(ml) || ml < MIN_ML || ml > MAX_ML) return null;
-  if (typeof raw.id !== "string" || !raw.id) return null;
+  if (typeof raw.id !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(raw.id)) return null;
   // Einträge aus der ersten Fassung haben keine Art; damals gab es nur Bier.
   const kind = raw.kind ?? "bier";
   if (!kindIndex.has(kind)) return null;
@@ -214,4 +215,95 @@ export function decodeSnapshot(code) {
   } catch {
     return null;
   }
+}
+
+// ---------- Ablage im Konto ----------
+// Ein Dokument je Monat statt je Getränk: Das spart Lesezugriffe, die im kostenlosen Tarif begrenzt sind.
+// Der Monat gilt in UTC, damit er nicht von der Zeitzone des Geräts abhängt.
+
+const monthKey = (t) => new Date(t).toISOString().slice(0, 7);
+
+/** Unterschiede als { Monat: { id: Eintrag oder null zum Löschen } }. */
+export function monthPatches(before, after) {
+  const patches = {};
+  const put = (month, id, value) => { (patches[month] ??= {})[id] = value; };
+  const old = new Map(before.map((e) => [e.id, e]));
+  const kept = new Set();
+  for (const { id, t, kind, ml, sort } of after) {
+    kept.add(id);
+    const was = old.get(id);
+    if (was && was.t === t && was.kind === kind && was.ml === ml && was.sort === sort) continue;
+    if (was && monthKey(was.t) !== monthKey(t)) put(monthKey(was.t), id, null);
+    put(monthKey(t), id, { t, kind, ml, sort });
+  }
+  for (const e of before) if (!kept.has(e.id)) put(monthKey(e.t), e.id, null);
+  return patches;
+}
+
+export function entriesFromMonths(months) {
+  const byId = new Map();
+  for (const month of months) {
+    for (const [id, raw] of Object.entries(month?.entries ?? {})) {
+      const entry = normalizeEntry({ ...raw, id });
+      if (entry) byId.set(id, entry);
+    }
+  }
+  return [...byId.values()];
+}
+
+// ---------- Rangliste ----------
+
+const GROUP_ID = /^[A-Za-z0-9]{20}$/;
+
+/** Findet die Gruppen-ID in einem Einladungslink (oder der ID selbst), sonst null. */
+export function readInvite(text) {
+  const id = String(text).trim().split("#gruppe=").at(-1);
+  return GROUP_ID.test(id) ? id : null;
+}
+
+/** Was Gruppenmitglieder voneinander sehen: Anzahl je Tag und Art für 30 Tage, keine Uhrzeiten, Mengen oder Sorten. */
+export function memberStats(entries, now) {
+  const { buckets } = buildOverview(entries, "30", now);
+  const first = entries.reduce((min, e) => Math.min(min, e.t), now.getTime());
+  return {
+    days: Object.fromEntries(buckets.filter((b) => b.count).map((b) => [dayKey(b.start), b.parts.map((p) => p.count)])),
+    since: dayKey(new Date(first)),
+    updated: dayKey(now),
+  };
+}
+
+/** Daten anderer Mitglieder sind fremde Daten: nur übernehmen, was die erwartete Form hat. */
+export function normalizeMember(uid, raw) {
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+  const days = {};
+  for (const [key, counts] of Object.entries(raw?.days ?? {})) {
+    if (!day(key) || !Array.isArray(counts)) continue;
+    days[key] = KINDS.map((_, i) => (Number.isInteger(counts[i]) && counts[i] > 0 ? Math.min(counts[i], 999) : 0));
+  }
+  const name = typeof raw?.name === "string" ? raw.name.trim().slice(0, MAX_NAME) : "";
+  return { uid, name: name || "Ohne Namen", days, since: day(raw?.since), updated: day(raw?.updated) };
+}
+
+/**
+ * Rangliste der letzten `days` Tage, höchster Wert zuerst; bei Gleichstand gleicher Rang.
+ * measure: "drinks" (Getränke) oder "free" (Tage ohne Alkohol)
+ */
+export function rankMembers(members, days, measure, now) {
+  const keys = Array.from({ length: days }, (_, i) => dayKey(addDays(now, -i)));
+  const rows = members.map((m) => {
+    const parts = KINDS.map(() => ({ count: 0 }));
+    let drinks = 0;
+    let free = 0;
+    for (const key of keys) {
+      const counts = m.days[key];
+      counts?.forEach((n, i) => { parts[i].count += n; drinks += n; });
+      // Nur Tage werten, für die es Daten gibt: nicht vor dem ersten Eintrag, nicht nach dem letzten Abgleich.
+      const known = m.since && m.since <= key && key <= m.updated;
+      if (known && !counts?.some((n) => n > 0)) free++;
+    }
+    return { uid: m.uid, name: m.name, updated: m.updated, parts, value: measure === "free" ? free : drinks };
+  });
+  rows.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, "de"));
+  rows.forEach((row, i) => { row.rank = i > 0 && row.value === rows[i - 1].value ? rows[i - 1].rank : i + 1; });
+  return rows;
 }

@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
-  axisTicks, buildOverview, decodeSnapshot, encodeSnapshot, KINDS, mergeEntries, normalizeEntry, parseAmount, parseEntries,
-  sumEntries,
+  axisTicks, buildOverview, decodeSnapshot, encodeSnapshot, entriesFromMonths, KINDS, memberStats, mergeEntries, monthPatches,
+  normalizeEntry, normalizeMember, parseAmount, parseEntries, rankMembers, readInvite, sumEntries,
 } from "../logic.js";
 
 let n = 0;
@@ -122,7 +122,9 @@ test("Übliche Größen passen zu den Grenzen", () => {
 
 test("Alle Dateien verweisen auf dieselbe Version", () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-  const found = ["index.html", "app.js", "sw.js"].flatMap((f) => [...read(f).matchAll(/(?:\?v=|VERSION = )(\d+)/g)].map((m) => m[1]));
+  const files = readdirSync(new URL("..", import.meta.url)).filter((f) => /\.(html|js)$/.test(f));
+  for (const f of files) assert.doesNotMatch(read(f), /(?:from |import\()"\.\/[^"?]+"/, `${f}: Import ohne ?v=`);
+  const found = files.flatMap((f) => [...read(f).matchAll(/(?:\?v=|VERSION = )(\d+)/g)].map((m) => m[1]));
   assert.ok(found.length >= 5);
   assert.equal(new Set(found).size, 1, `Versionen: ${found}`);
 });
@@ -135,4 +137,75 @@ test("Achsenschritte sind ganzzahlig und decken das Maximum ab", () => {
     const t = axisTicks(m);
     assert.ok(t.length <= 6 && t.at(-1) >= m && t.every(Number.isInteger), `max ${m}: ${t}`);
   }
+});
+
+// ---------- Konto und Rangliste ----------
+
+/** Spielt Änderungen so ein, wie es die Datenbank tut. */
+function applyPatches(months, patches) {
+  for (const [month, changes] of Object.entries(patches)) {
+    months[month] ??= { entries: {} };
+    for (const [id, value] of Object.entries(changes)) {
+      if (value) months[month].entries[id] = value;
+      else delete months[month].entries[id];
+    }
+  }
+  return months;
+}
+const byId = (list) => [...list].sort((a, b) => a.id.localeCompare(b.id));
+
+test("Ablage nach Monaten: anlegen, ändern, verschieben, löschen", () => {
+  const a = beer(2026, 12, 10);
+  const b = drink("wein", 2026, 11, 10, 20, 200);
+  const c = { ...beer(2026, 12, 11), sort: "Pils" };
+  const months = applyPatches({}, monthPatches([], [a, b, c]));
+  assert.deepEqual(Object.keys(months).sort(), ["2026-11", "2026-12"]);
+  assert.deepEqual(byId(entriesFromMonths(Object.values(months))), byId([a, b, c]));
+
+  const moved = { ...a, t: b.t + 1000 };
+  const patches = monthPatches([a, b, c], [moved, b]);
+  assert.deepEqual(patches, { "2026-12": { [a.id]: null, [c.id]: null }, "2026-11": { [a.id]: { t: moved.t, kind: "bier", ml: 500, sort: "" } } });
+  assert.deepEqual(byId(entriesFromMonths(Object.values(applyPatches(months, patches)))), byId([moved, b]));
+  assert.deepEqual(monthPatches([a, b], [b, { ...a }]), {});
+});
+
+test("Ablage: Unbrauchbares aus der Datenbank wird übersprungen", () => {
+  assert.deepEqual(entriesFromMonths([undefined, {}, { entries: { x: { t: "?" }, y: { t: 1000, kind: "bier", ml: 500 } } }]),
+    [{ id: "y", t: 1000, kind: "bier", ml: 500, sort: "" }]);
+});
+
+test("Mitgliederdaten enthalten nur Tagessummen der letzten 30 Tage", () => {
+  const list = [beer(2026, 12, 31), { ...beer(2026, 12, 31), sort: "Geheim" }, drink("schnaps", 2026, 12, 2), beer(2026, 12, 1), beer(2026, 6, 1)];
+  const s = memberStats(list, NOW);
+  assert.deepEqual(s, { days: { "2026-12-31": [2, 0, 0, 0], "2026-12-02": [0, 0, 0, 1] }, since: "2026-06-01", updated: "2026-12-31" });
+  assert.deepEqual(memberStats([], NOW), { days: {}, since: "2026-12-31", updated: "2026-12-31" });
+});
+
+test("Rangliste: Reihenfolge, Gleichstand, Zeitraum", () => {
+  const m = (uid, name, days, since = "2026-01-01", updated = "2026-12-31") => ({ uid, name, days, since, updated });
+  const members = [
+    m("a", "Anna", { "2026-12-31": [1, 1, 0, 0], "2026-12-10": [9, 0, 0, 0] }),
+    m("b", "Ben", { "2026-12-30": [3, 0, 0, 0] }),
+    m("c", "Cem", { "2026-12-25": [0, 0, 2, 0] }),
+    m("d", "Dora", {}, "2026-12-30"),
+    m("e", "Emil", {}, "2026-01-01", "2026-12-27"),
+  ];
+  const short = (rows) => rows.map((r) => [r.rank, r.uid, r.value]);
+  assert.deepEqual(short(rankMembers(members, 7, "drinks", NOW)), [[1, "b", 3], [2, "a", 2], [2, "c", 2], [4, "d", 0], [4, "e", 0]]);
+  assert.deepEqual(short(rankMembers(members, 30, "drinks", NOW))[0], [1, "a", 11]);
+  // Dora ist erst seit gestern dabei, Emil war seit dem 27. nicht mehr da: unbekannte Tage zählen nicht als alkoholfrei.
+  assert.deepEqual(short(rankMembers(members, 7, "free", NOW)), [[1, "a", 6], [1, "b", 6], [1, "c", 6], [4, "e", 3], [5, "d", 2]]);
+});
+
+test("Mitgliederdaten von anderen werden geprüft", () => {
+  const m = normalizeMember("x", { name: "  ", days: { "2026-12-31": [1, "<b>", -5, 1e9, 7], quatsch: [1], "2026-12-30": "x" }, since: 5 });
+  assert.deepEqual(m, { uid: "x", name: "Ohne Namen", days: { "2026-12-31": [1, 0, 0, 999] }, since: "", updated: "" });
+  assert.equal(normalizeMember("x", null).name, "Ohne Namen");
+  assert.equal(rankMembers([m], 7, "free", NOW)[0].value, 0);
+});
+
+test("Einladungslink erkennen", () => {
+  const id = "AbCdEfGhIjKlMnOpQrSt";
+  for (const s of [id, ` ${id} `, `https://example.org/app/#gruppe=${id}`]) assert.equal(readInvite(s), id);
+  for (const s of ["", "abc", `${id}x`, "https://example.org/", "https://example.org/#stand=abc"]) assert.equal(readInvite(s), null);
 });

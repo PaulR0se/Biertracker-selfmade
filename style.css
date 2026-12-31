@@ -74,6 +74,7 @@ main > .wrap { padding-top: 40px; }
 
 /* Bedienelemente */
 button, input { font: inherit; color: inherit; }
+button:disabled { opacity: 0.55; cursor: progress; }
 button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8px; border: 2px solid transparent; background: none; font-weight: 600; }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .hero :focus-visible, .bar :focus-visible { outline-color: var(--on-beer); }
@@ -101,7 +102,7 @@ button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8p
 .tabs :focus-visible { outline-offset: -5px; }
 
 .field { display: grid; gap: 4px; font-weight: 600; }
-.field input, .field select, #share-url { width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--muted); border-radius: 8px; background: var(--page); color: var(--ink); font-weight: 400; }
+.field input, .field select, .copy-url { width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--muted); border-radius: 8px; background: var(--page); color: var(--ink); font-weight: 400; }
 .error { color: var(--danger); font-weight: 600; }
 .error:empty, .share-status:empty { display: none; }
 .hero .error { color: inherit; }
@@ -129,7 +130,7 @@ button { cursor: pointer; min-height: 44px; padding: 8px 18px; border-radius: 8p
 .col { flex: 1; position: relative; }
 .col:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .stack { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: min(24px, calc(100% - 2px)); display: flex; flex-direction: column-reverse; gap: 2px; border-radius: 4px 4px 0 0; overflow: clip; }
-.stack i { flex: 1 1 0; background: var(--kind); }
+.stack i, .bar-row i { flex: 1 1 0; background: var(--kind); }
 .col b { position: absolute; left: 50%; transform: translate(-50%, -4px); font-weight: 600; line-height: 1; }
 .ticks { display: flex; margin-left: 32px; height: 28px; }
 .ticks span { flex: 1; position: relative; }
@@ -149,6 +150,28 @@ th:first-child, .what { text-align: left; }
 td, th { padding-right: 16px; vertical-align: top; }
 td:last-child, th:last-child { padding-right: 0; white-space: nowrap; }
 thead th { color: var(--muted); }
+
+#header-buttons { flex-wrap: nowrap; gap: 8px; width: auto; }
+@media (max-width: 380px) { #header-buttons button { padding-inline: 12px; } }
+
+/* Rangliste */
+.stack-gap { display: grid; gap: 14px; justify-items: start; }
+.stack-gap > .field, .stack-gap > ul, .stack-gap > ol, .stack-gap > .copy-url { width: 100%; }
+#rank-out, #rank-in { margin-top: 20px; }
+#rank-out p { max-width: 62ch; }
+#rank-in .legend { margin-top: 4px; }
+.rank { list-style: none; margin: 0; padding: 0; }
+.rank li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 60px; padding-block: 8px; border-bottom: 1px solid var(--line); }
+.rank .place, .rank b { font-family: "Passion One", Barlow, system-ui, sans-serif; font-weight: 400; font-size: 28px; line-height: 1; }
+.rank .who { overflow-wrap: anywhere; }
+.rank .me .who { font-weight: 600; }
+.bar-row { display: flex; gap: 2px; height: 12px; margin-top: 4px; border-radius: 0 4px 4px 0; overflow: clip; }
+.bar-row.plain i { background: var(--ink); }
+.members { list-style: none; margin: 0; padding: 0; }
+.members li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.check { display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; }
+.check input { flex: none; width: 24px; height: 24px; accent-color: var(--blue); }
+#leave-hint:empty { display: none; }
 
 /* Verlauf */
 #history { margin-top: 16px; }
@@ -172,10 +195,11 @@ dialog::backdrop { background: rgb(20 12 4 / 0.6); }
 dialog form, dialog section { display: grid; gap: 14px; }
 dialog section { margin-block: 20px; justify-items: start; }
 dialog section + section { border-top: 1px solid var(--line); padding-top: 20px; }
-dialog section .field { width: 100%; }
+dialog section form, dialog section .field { width: 100%; }
+dialog h2 { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 @media (max-width: 440px) { dialog .danger { margin-left: 0; } }
 .share-status { font-weight: 600; margin-bottom: 12px; scroll-margin: 24px; }
-#share-url { margin-bottom: 12px; }
+.copy-url { margin-bottom: 12px; }
 
 .toast { position: fixed; z-index: 2; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; background: var(--ink); color: var(--page); padding: 6px 8px 6px 18px; border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.3); }
 .toast span { padding-block: 8px; margin-right: 8px; }

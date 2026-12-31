@@ -1,23 +1,18 @@
+import { INVITE_HASH, initAccount, onNewDay, openInvite, publish } from "./account.js?v=3";
 import {
   addDays, axisTicks, buildOverview, dayKey, decodeSnapshot, encodeSnapshot, KINDS, mergeEntries, ML_PER, parseAmount,
-  parseEntries, startOfDay, sumEntries, toInputValue,
-} from "./logic.js?v=2";
-import { drawMat } from "./mat.js?v=2";
+  parseEntries, readInvite, startOfDay, sumEntries, toInputValue,
+} from "./logic.js?v=3";
+import { drawMat } from "./mat.js?v=3";
+import { change, ENTRIES_KEY, isRemote, loadLocal, loadPrefs, prefs, savePrefs, state } from "./store.js?v=3";
+import {
+  $, amount, appUrl, el, exact, hideToast, kindOf, listParts, plural, present, segments, shareLink, swatch, toast, totalText,
+} from "./ui.js?v=3";
 
-const KEY = "biertracker.entries";
-const PREFS_KEY = "biertracker.prefs";
 const HASH = "#stand=";
 const PAGE_SIZE = 20;
 
-const $ = (id) => document.getElementById(id);
-
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-// ---------- Texte und Zahlen ----------
+// ---------- Datumstexte ----------
 
 const format = (options) => {
   const f = new Intl.DateTimeFormat("de-DE", options);
@@ -32,75 +27,13 @@ const fmtWeekday = format({ weekday: "short" });
 const fmtMonth = format({ month: "long", year: "numeric" });
 const fmtMonthShort = format({ month: "short" });
 
-const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const oneDecimal = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
-const exact = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
-const amount = (ml) => (ml < 100 ? `${number.format(ml / 10)} cl` : `${(ml < 1000 ? exact : number).format(ml / 1000)} l`);
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
-const kindOf = (id) => KINDS.find((k) => k.id === id);
-const present = (parts) => parts.flatMap((p, i) => (p.count ? [{ kind: KINDS[i], ...p }] : []));
-const listParts = (parts) => present(parts).map((p) => plural(p.count, p.kind.one, p.kind.many)).join(", ");
-/** „3 Biere“, wenn es nur eine Art gibt, sonst „5 Getränke“. */
-const totalText = (o) => (present(o.parts).length === 1 ? listParts(o.parts) : plural(o.count, "Getränk", "Getränke"));
-const swatch = (kind) => el("span", { className: `swatch ${kind.id}` });
 
 function dayName(d, now) {
   const key = dayKey(d);
   if (key === dayKey(now)) return "Heute";
   if (key === dayKey(addDays(now, -1))) return "Gestern";
   return d.getFullYear() === now.getFullYear() ? fmtDay(d) : fmtDayYear(d);
-}
-
-// ---------- Speicher ----------
-
-let storageWorks = true;
-let entries = [];
-let prefs = { kind: "bier", sizes: {}, range: "7", name: "" };
-
-function readEntries() {
-  let text = null;
-  try {
-    text = localStorage.getItem(KEY);
-  } catch {
-    storageWorks = false;
-  }
-  if (!storageWorks) return entries;
-  if (text === null) return [];
-  try {
-    return parseEntries(text);
-  } catch {
-    // Unlesbare Daten nicht überschreiben, sondern beiseitelegen.
-    try { localStorage.setItem(`${KEY}.defekt`, text); } catch { /* dann bleibt nur der Originalwert */ }
-    return [];
-  }
-}
-
-/** Liest vor jeder Änderung neu, damit ein zweiter offener Tab nichts überschreibt. */
-function change(fn) {
-  entries = fn(readEntries()).sort((a, b) => b.t - a.t);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(entries));
-  } catch {
-    storageWorks = false;
-  }
-}
-
-function loadPrefs() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(PREFS_KEY)) ?? {};
-    if (kindOf(saved.kind)) prefs.kind = saved.kind;
-    // Die erste Fassung merkte sich nur eine Größe, die fürs Bier.
-    const sizes = saved.sizes ?? { bier: saved.ml };
-    for (const k of KINDS) if (parseAmount(sizes[k.id], "ml") !== null) prefs.sizes[k.id] = sizes[k.id];
-    if (["7", "30", "12"].includes(saved.range)) prefs.range = saved.range;
-    if (typeof saved.name === "string") prefs.name = saved.name;
-  } catch { /* Standardwerte reichen */ }
-}
-
-function savePrefs(patch) {
-  prefs = { ...prefs, ...patch };
-  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* nur Komfort */ }
 }
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -155,11 +88,7 @@ function renderChart(target, o, range, now) {
   buckets.forEach((b, i) => {
     const col = el("div", { className: "col" });
     if (b.count) {
-      const stack = el("div", { className: "stack" }, ...present(b.parts).map((p) => {
-        const segment = el("i", { className: p.kind.id });
-        segment.style.flexGrow = p.count;
-        return segment;
-      }));
+      const stack = el("div", { className: "stack" }, ...segments(b.parts));
       stack.style.height = `${(b.count / top) * 100}%`;
       col.append(stack);
     }
@@ -221,9 +150,9 @@ let shownEntries = PAGE_SIZE;
 let renderedDay = "";
 
 function renderHistory(now) {
-  const list = entries.slice(0, shownEntries);
+  const list = state.entries.slice(0, shownEntries);
   const byDay = new Map();
-  for (const e of entries) {
+  for (const e of state.entries) {
     const key = dayKey(new Date(e.t));
     if (!byDay.has(key)) byDay.set(key, []);
     byDay.get(key).push(e);
@@ -247,11 +176,11 @@ function renderHistory(now) {
   }
   if (!nodes.length) nodes.push(el("p", { className: "empty", textContent: "Hier erscheinen deine Getränke, sobald du das erste einträgst." }));
   $("history").replaceChildren(...nodes);
-  $("more").hidden = entries.length <= shownEntries;
+  $("more").hidden = state.entries.length <= shownEntries;
 }
 
 function renderOverview(now) {
-  const o = buildOverview(entries, prefs.range, now);
+  const o = buildOverview(state.entries, prefs.range, now);
   renderFigures($("figures"), o);
   $("compare").textContent = compareText(o, prefs.range);
   renderLegend($("legend"), o);
@@ -260,17 +189,19 @@ function renderOverview(now) {
 }
 
 function render({ fresh } = {}) {
+  publish();
   const now = new Date();
   renderedDay = dayKey(now);
-  const today = sumEntries(entries.filter((e) => dayKey(new Date(e.t)) === renderedDay));
+  const today = sumEntries(state.entries.filter((e) => dayKey(new Date(e.t)) === renderedDay));
   const mixed = present(today.parts).length > 1;
   const line = today.count ? `Heute ${totalText(today)}` : "Heute noch nichts";
   $("today-line").textContent = line;
-  $("today-detail").textContent = !today.count ? "Wähle dein Getränk und trag es ein." : mixed ? listParts(today.parts) : `Zusammen ${amount(today.ml)}`;
+  $("today-detail").textContent = state.connecting ? "Einträge aus deinem Konto werden geladen …"
+    : !today.count ? "Wähle dein Getränk und trag es ein." : mixed ? listParts(today.parts) : `Zusammen ${amount(today.ml)}`;
   drawMat($("mat"), { parts: today.parts, kinds: KINDS, label: `Bierdeckel: ${line}`, fresh: KINDS.findIndex((k) => k.id === fresh) });
   renderOverview(now);
   renderHistory(now);
-  $("storage-notice").hidden = storageWorks;
+  $("storage-notice").hidden = state.storageWorks;
 }
 
 // ---------- Eintragen ----------
@@ -328,7 +259,7 @@ $("add").addEventListener("click", () => {
   $("size-error").textContent = "";
   savePrefs({ sizes: { ...prefs.sizes, [k.id]: ml } });
   const entry = { id: newId(), t: Date.now(), kind: k.id, ml, sort: "" };
-  const first = entries.length === 0;
+  const first = state.entries.length === 0;
   change((list) => [...list, entry]);
   render({ fresh: k.id });
   // Bittet den Browser, die Daten nicht bei Speichermangel zu löschen.
@@ -338,19 +269,6 @@ $("add").addEventListener("click", () => {
     ["Sorte", () => openEntry(entry, "entry-sort")],
   ]);
 });
-
-let toastTimer;
-function toast(text, actions = []) {
-  clearTimeout(toastTimer);
-  const hide = () => { $("toast").hidden = true; };
-  $("toast").replaceChildren(el("span", { textContent: text }), ...actions.map(([label, run]) => {
-    const b = el("button", { type: "button", textContent: label });
-    b.addEventListener("click", () => { hide(); run(); });
-    return b;
-  }));
-  $("toast").hidden = false;
-  toastTimer = setTimeout(hide, 8000);
-}
 
 // ---------- Dialog: nachtragen und ändern ----------
 
@@ -363,7 +281,7 @@ function syncEntryKind() {
   entryUnit = k.unit;
   $("entry-size-label").textContent = unitLabel(k.unit);
   $("entry-sort").placeholder = k.hint;
-  const sorts = new Set(entries.filter((e) => e.kind === k.id && e.sort).map((e) => e.sort));
+  const sorts = new Set(state.entries.filter((e) => e.kind === k.id && e.sort).map((e) => e.sort));
   $("sorts").replaceChildren(...[...sorts].map((value) => el("option", { value })));
 }
 
@@ -379,7 +297,7 @@ function openEntry(entry, focusId) {
   $("entry-sort").value = entry?.sort ?? "";
   $("entry-error").textContent = "";
   $("entry-delete").hidden = !entry;
-  $("toast").hidden = true;
+  hideToast();
   $("entry-dialog").showModal();
   if (focusId) $(focusId).focus();
 }
@@ -419,11 +337,6 @@ $("entry-delete").addEventListener("click", () => {
   toast("Eintrag gelöscht", [["Rückgängig", () => { change((list) => mergeEntries(list, [removed])); render(); }]]);
 });
 
-for (const dialog of document.querySelectorAll("dialog")) {
-  dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
-}
-
 $("ranges").addEventListener("click", (e) => {
   const { range } = e.target.dataset;
   if (!range) return;
@@ -438,42 +351,18 @@ $("more").addEventListener("click", () => {
 
 // ---------- Teilen ----------
 
-const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, "");
-
-async function share(url, text) {
-  $("share-url").hidden = true;
-  $("share-status").textContent = "";
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: "Biertracker", text, url });
-      return;
-    } catch (err) {
-      if (err.name === "AbortError") return;
-    }
-  }
-  try {
-    await navigator.clipboard.writeText(url);
-    $("share-status").textContent = "Link kopiert. Jetzt nur noch einfügen und abschicken.";
-  } catch {
-    $("share-status").textContent = "Bitte diesen Link kopieren:";
-    $("share-url").value = url;
-    $("share-url").hidden = false;
-    $("share-url").select();
-  }
-  $("share-status").scrollIntoView({ block: "nearest" });
-}
-
 $("open-share").addEventListener("click", () => {
   $("share-url").hidden = true;
   $("share-status").textContent = "";
   $("share-name").value = prefs.name;
   $("share-dialog").showModal();
 });
+const share = (url, text) => shareLink(url, text, $("share-status"), $("share-url"));
 $("share-app").addEventListener("click", () => share(appUrl(), "Zähl deine Getränke mit dem Biertracker:"));
 $("share-stats").addEventListener("click", () => {
   const name = $("share-name").value.trim();
   savePrefs({ name });
-  share(appUrl() + HASH + encodeSnapshot(entries, name, new Date()), "Mein Stand im Biertracker:");
+  share(appUrl() + HASH + encodeSnapshot(state.entries, name, new Date()), "Mein Stand im Biertracker:");
 });
 
 function renderShared(s) {
@@ -496,7 +385,7 @@ $("go-own").addEventListener("click", () => {
 // ---------- Sicherung ----------
 
 $("export").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify({ app: "biertracker", version: 2, entries }, null, 1)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ app: "biertracker", version: 2, entries: state.entries }, null, 1)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   el("a", { href: url, download: `biertracker-${dayKey(new Date())}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -509,10 +398,13 @@ $("import-file").addEventListener("change", async (event) => {
   if (!file) return;
   try {
     const incoming = parseEntries(await file.text());
-    const before = readEntries().length;
-    change((list) => mergeEntries(list, incoming));
+    let before = 0;
+    change((list) => {
+      before = list.length;
+      return mergeEntries(list, incoming);
+    });
     render();
-    const added = entries.length - before;
+    const added = state.entries.length - before;
     toast(added ? `${plural(added, "Eintrag", "Einträge")} aus der Sicherung übernommen` : "Alles aus der Sicherung war schon da");
   } catch {
     toast("Diese Datei ist keine Biertracker-Sicherung");
@@ -522,12 +414,20 @@ $("import-file").addEventListener("change", async (event) => {
 // ---------- Start ----------
 
 function route() {
+  if (location.hash.startsWith(INVITE_HASH)) {
+    const invite = readInvite(location.hash);
+    history.replaceState(null, "", location.pathname + location.search); // beim Neuladen nicht noch einmal fragen
+    route();
+    if (invite) openInvite(invite);
+    else toast("Der Einladungslink ist unvollständig");
+    return;
+  }
   const code = location.hash.startsWith(HASH) ? location.hash.slice(HASH.length) : null;
   const snapshot = code === null ? null : decodeSnapshot(code);
   $("shared").hidden = !snapshot;
   $("own").hidden = Boolean(snapshot);
-  $("open-share").hidden = Boolean(snapshot);
-  $("toast").hidden = true;
+  $("header-buttons").hidden = Boolean(snapshot);
+  hideToast();
   if (snapshot) renderShared(snapshot);
   else {
     render();
@@ -536,23 +436,28 @@ function route() {
 }
 
 loadPrefs();
-entries = readEntries().sort((a, b) => b.t - a.t);
+loadLocal();
 $("kinds").replaceChildren(...KINDS.map((k) => radio("kind", k.id, k.label, k.id === prefs.kind)));
 $("entry-kind").replaceChildren(...KINDS.map((k) => el("option", { value: k.id, textContent: k.label })));
 renderSizes();
+initAccount(render);
 route();
 addEventListener("hashchange", route);
 addEventListener("popstate", route);
 
 // Änderungen aus einem zweiten Tab übernehmen.
 addEventListener("storage", (e) => {
-  if (e.key !== KEY) return;
-  entries = readEntries().sort((a, b) => b.t - a.t);
+  if (e.key !== ENTRIES_KEY || isRemote()) return;
+  loadLocal();
   render();
 });
 
 // Nach Mitternacht neu zeichnen, falls die Seite offen geblieben ist.
-const refreshOnNewDay = () => { if (!$("own").hidden && dayKey(startOfDay(new Date())) !== renderedDay) render(); };
+function refreshOnNewDay() {
+  if ($("own").hidden || dayKey(startOfDay(new Date())) === renderedDay) return;
+  render();
+  onNewDay();
+}
 document.addEventListener("visibilitychange", refreshOnNewDay);
 setInterval(refreshOnNewDay, 60000);
 
