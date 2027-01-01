@@ -1,13 +1,13 @@
-import { INVITE_HASH, initAccount, onNewDay, openInvite, publish } from "./account.js?v=3";
+import { INVITE_HASH, initAccount, onNewDay, openInvite, publish } from "./account.js?v=4";
 import {
   addDays, axisTicks, buildOverview, dayKey, decodeSnapshot, encodeSnapshot, KINDS, mergeEntries, ML_PER, parseAmount,
   parseEntries, readInvite, startOfDay, sumEntries, toInputValue,
-} from "./logic.js?v=3";
-import { drawMat } from "./mat.js?v=3";
-import { change, ENTRIES_KEY, isRemote, loadLocal, loadPrefs, prefs, savePrefs, state } from "./store.js?v=3";
+} from "./logic.js?v=4";
+import { drawMat } from "./mat.js?v=4";
+import { change, ENTRIES_KEY, isRemote, loadLocal, loadPrefs, prefs, savePrefs, state } from "./store.js?v=4";
 import {
   $, amount, appUrl, el, exact, hideToast, kindOf, listParts, plural, present, segments, shareLink, swatch, toast, totalText,
-} from "./ui.js?v=3";
+} from "./ui.js?v=4";
 
 const HASH = "#stand=";
 const PAGE_SIZE = 20;

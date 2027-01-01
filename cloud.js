@@ -5,8 +5,8 @@
 // groups/{gid}                { name, owner, open }
 // groups/{gid}/members/{uid}  { name, days, since, updated }         für Gruppenmitglieder lesbar
 
-import { firebaseConfig } from "./firebase-config.js?v=3";
-import { entriesFromMonths, monthPatches, normalizeMember } from "./logic.js?v=3";
+import { firebaseConfig } from "./firebase-config.js?v=4";
+import { entriesFromMonths, monthPatches, normalizeMember } from "./logic.js?v=4";
 
 export const available = Boolean(firebaseConfig);
 
@@ -25,7 +25,7 @@ const memberRef = (gid, member = uid()) => fb.doc(db, "groups", gid, "members", 
 /** Lädt das SDK und meldet jede Änderung der Anmeldung an onUser (Nutzer oder null). */
 export function load(onUser) {
   loading ??= (async () => {
-    fb = await import("./vendor/firebase.js?v=3");
+    fb = await import("./vendor/firebase.js?v=4");
     const { emulators, ...options } = firebaseConfig;
     const app = fb.initializeApp(options);
     auth = fb.initializeAuth(app, { persistence: [fb.indexedDBLocalPersistence, fb.browserLocalPersistence] });
