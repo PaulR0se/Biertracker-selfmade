@@ -3,7 +3,7 @@
 
 // Bei jeder Änderung an style.css oder einer .js-Datei hochzählen, ebenso alle „?v=“ in index.html
 // und in den import-Zeilen. So mischt der Browser nie alte und neue Dateien. `npm test` prüft das.
-const VERSION = 4;
+const VERSION = 5;
 const CACHE = `biertracker-v${VERSION}`;
 const v = (file) => `${file}?v=${VERSION}`;
 const FILES = [

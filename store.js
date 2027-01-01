@@ -1,6 +1,6 @@
 // Einträge und Einstellungen. Ohne Konto liegen die Einträge im Browser, mit Konto in Firebase (siehe cloud.js).
 
-import { KINDS, parseAmount, parseEntries } from "./logic.js?v=4";
+import { KINDS, parseAmount, parseEntries } from "./logic.js?v=5";
 
 export const ENTRIES_KEY = "biertracker.entries";
 const PREFS_KEY = "biertracker.prefs";

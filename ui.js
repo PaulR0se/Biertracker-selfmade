@@ -1,6 +1,6 @@
 // Gemeinsame Bausteine der Oberfläche: Elemente, Texte, Hinweise, Links teilen.
 
-import { KINDS } from "./logic.js?v=4";
+import { KINDS } from "./logic.js?v=5";
 
 export const $ = (id) => document.getElementById(id);
 

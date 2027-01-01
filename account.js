@@ -1,12 +1,12 @@
 // Oberfläche für Konto, Gruppen und Rangliste.
 
-import * as cloud from "./cloud.js?v=4";
-import { KINDS, MAX_NAME, memberStats, mergeEntries, monthPatches, rankMembers, readInvite } from "./logic.js?v=4";
+import * as cloud from "./cloud.js?v=5";
+import { KINDS, MAX_NAME, memberStats, mergeEntries, monthPatches, rankMembers, readInvite } from "./logic.js?v=5";
 import {
   addPending, dropPending, parkLocal, prefs, readLocal, readPending, removeLocal, savePrefs, setRemoteEntries, state,
   unparkLocal, useRemote,
-} from "./store.js?v=4";
-import { $, appUrl, el, plural, present, segments, shareLink, swatch, toast } from "./ui.js?v=4";
+} from "./store.js?v=5";
+import { $, appUrl, el, plural, present, segments, shareLink, swatch, toast } from "./ui.js?v=5";
 
 export const INVITE_HASH = "#gruppe=";
 

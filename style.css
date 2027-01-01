@@ -201,7 +201,7 @@ dialog h2 { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .share-status { font-weight: 600; margin-bottom: 12px; scroll-margin: 24px; }
 .copy-url { margin-bottom: 12px; }
 
-.toast { position: fixed; z-index: 2; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; background: var(--ink); color: var(--page); padding: 6px 8px 6px 18px; border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.3); }
+.toast { position: fixed; z-index: 2; left: 50%; top: calc(74px + env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; background: var(--ink); color: var(--page); padding: 6px 8px 6px 18px; border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.3); }
 .toast span { padding-block: 8px; margin-right: 8px; }
 .toast button { padding-inline: 10px; text-decoration: underline; text-underline-offset: 3px; }
 .toast :focus-visible { outline-color: var(--page); }
